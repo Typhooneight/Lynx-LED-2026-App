@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+use Lynx\Controllers\AdminDeviceController;
 use Lynx\Controllers\AuthController;
 use Lynx\Controllers\DeviceController;
 use Lynx\Controllers\HealthController;
@@ -23,8 +24,14 @@ $router->post('/auth/bootstrap', [AuthController::class, 'bootstrapStatus']);
 $router->get('/auth/oauth/google', [AuthController::class, 'oauthGoogle']);
 $router->get('/auth/oauth/apple', [AuthController::class, 'oauthApple']);
 
-// MQTT-style HTTPS device stubs (not a broker)
+// MQTT-style HTTPS device API (not a broker)
 $router->post('/device/state', [DeviceController::class, 'state']);
 $router->get('/device/cmd', [DeviceController::class, 'cmd']);
 $router->post('/device/cmd/ack', [DeviceController::class, 'cmdAck']);
 $router->post('/device/lwt', [DeviceController::class, 'lwt']);
+
+// Admin / owner stubs (session auth) — register, issue token, enqueue cmds
+$router->post('/admin/devices/register', [AdminDeviceController::class, 'register']);
+$router->post('/admin/devices/{device_id}/issue-token', [AdminDeviceController::class, 'issueToken']);
+$router->post('/admin/devices/{device_id}/commands', [AdminDeviceController::class, 'enqueueCommand']);
+$router->post('/devices/{device_id}/commands', [AdminDeviceController::class, 'enqueueCommand']);

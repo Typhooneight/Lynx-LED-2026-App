@@ -8,6 +8,9 @@ final class Router
     /** @var array<string, array<string, callable>> */
     private array $routes = [];
 
+    /** @var list<array{method: string, regex: string, params: list<string>, handler: callable}> */
+    private array $patterns = [];
+
     public function get(string $path, callable $handler): void
     {
         $this->map('GET', $path, $handler);
@@ -20,7 +23,29 @@ final class Router
 
     public function map(string $method, string $path, callable $handler): void
     {
-        $this->routes[strtoupper($method)][$this->normalize($path)] = $handler;
+        $method = strtoupper($method);
+        $normalized = $this->normalize($path);
+
+        if (str_contains($normalized, '{')) {
+            $params = [];
+            $regex = preg_replace_callback(
+                '/\{([a-zA-Z_][a-zA-Z0-9_]*)\}/',
+                static function (array $m) use (&$params): string {
+                    $params[] = $m[1];
+                    return '([^/]+)';
+                },
+                $normalized
+            );
+            $this->patterns[] = [
+                'method' => $method,
+                'regex' => '#^' . $regex . '$#',
+                'params' => $params,
+                'handler' => $handler,
+            ];
+            return;
+        }
+
+        $this->routes[$method][$normalized] = $handler;
     }
 
     public function dispatch(string $method, string $uri): void
@@ -42,13 +67,31 @@ final class Router
         $path = $this->normalize($path);
 
         $method = strtoupper($method);
-        $handler = $this->routes[$method][$path] ?? null;
+        Request::setRouteParams([]);
 
-        if ($handler === null) {
-            Response::error('not_found', 'Route not found', 404);
+        $handler = $this->routes[$method][$path] ?? null;
+        if ($handler !== null) {
+            $handler();
+            return;
         }
 
-        $handler();
+        foreach ($this->patterns as $route) {
+            if ($route['method'] !== $method) {
+                continue;
+            }
+            if (!preg_match($route['regex'], $path, $matches)) {
+                continue;
+            }
+            $params = [];
+            foreach ($route['params'] as $i => $name) {
+                $params[$name] = rawurldecode((string) ($matches[$i + 1] ?? ''));
+            }
+            Request::setRouteParams($params);
+            ($route['handler'])();
+            return;
+        }
+
+        Response::error('not_found', 'Route not found', 404);
     }
 
     private function normalize(string $path): string

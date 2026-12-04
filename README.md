@@ -125,15 +125,28 @@ Copy `config.example.php` → `config.local.php` and point at MySQL.
 
 ---
 
-## Device stubs (unchanged)
+## Device API (MQTT-style HTTPS)
+
+Auth on every device route: `Authorization: Bearer <device_token>` (or `X-Device-Token`) **and** `X-Device-Id: <uuid>`.
 
 | Method | Path | Notes |
 |--------|------|--------|
-| GET | `/lynx_led/api/health` | Live; DB + auth flags |
-| POST | `/lynx_led/api/device/state` | 501 · logical `lynx/{id}/state` |
-| GET | `/lynx_led/api/device/cmd` | 501 · logical `lynx/{id}/cmd` |
-| POST | `/lynx_led/api/device/cmd/ack` | 501 |
-| POST | `/lynx_led/api/device/lwt` | 501 · logical `lynx/{id}/lwt` |
+| GET | `/lynx_led/api/health` | Live; includes `device_api` map |
+| POST | `/lynx_led/api/device/state` | Upsert `device_state` + presence |
+| GET | `/lynx_led/api/device/cmd` | Short poll (`wait_ms=0`) or long-poll; `204` if empty |
+| POST | `/lynx_led/api/device/cmd/ack` | Sets `acked_at` on queue rows |
+| POST | `/lynx_led/api/device/lwt` | Graceful offline |
+
+### Admin / owner stubs (session Bearer)
+
+| Method | Path | Who |
+|--------|------|-----|
+| POST | `/lynx_led/api/admin/devices/register` | Admin / Operator — pre-provision + claim secret once |
+| POST | `/lynx_led/api/admin/devices/{device_id}/issue-token` | Admin / Operator — mint `device_token` once (smoke / SoftAP) |
+| POST | `/lynx_led/api/admin/devices/{device_id}/commands` | Admin / Operator — enqueue `op` + `payload` |
+| POST | `/lynx_led/api/devices/{device_id}/commands` | Owner / share / staff — same enqueue |
+
+Never put device tokens or claim secrets in git, PR bodies, or public docs.
 
 ---
 
@@ -150,4 +163,4 @@ Copy `config.example.php` → `config.local.php` and point at MySQL.
 
 ## Next phases
 
-Device claim/register → cmd/state MySQL loop → USB inventory → OTA → Google/Apple OAuth → voice.
+Claim QR UI → USB inventory SPA → OTA targets → Google/Apple OAuth → voice.

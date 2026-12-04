@@ -1,0 +1,345 @@
+<?php
+declare(strict_types=1);
+
+namespace Lynx\Controllers;
+
+use Lynx\Activity;
+use Lynx\Auth\AuthService;
+use Lynx\Auth\DeviceAuth;
+use Lynx\Config;
+use Lynx\Database;
+use Lynx\Request;
+use Lynx\Response;
+use Lynx\Uuid;
+use PDO;
+
+/**
+ * Admin/operator stubs: USB pre-provision register, issue device token (smoke),
+ * and enqueue MQTT-style cmds. Owner enqueue uses the same command helper.
+ */
+final class AdminDeviceController
+{
+    private const CLAIM_TTL_MS = 72 * 60 * 60 * 1000;
+    private const SERIAL_RE = '/^[A-Z0-9][A-Z0-9\-]{5,31}$/';
+
+    /** POST /api/admin/devices/register — Administrator | Operator */
+    public static function register(): void
+    {
+        self::ensureDb();
+        $auth = AuthService::requireUser(['administrator', 'operator']);
+        $body = Request::jsonBody();
+
+        $serial = isset($body['serial']) ? strtoupper(trim((string) $body['serial'])) : '';
+        if ($serial === '') {
+            $serial = self::generateSerial();
+        }
+        if (!preg_match(self::SERIAL_RE, $serial)) {
+            Response::error('invalid_serial', 'serial must match ^[A-Z0-9][A-Z0-9\\-]{5,31}$', 400);
+        }
+
+        $notes = isset($body['notes']) ? trim((string) $body['notes']) : null;
+        if ($notes === '') {
+            $notes = null;
+        }
+        $hw = isset($body['hw_revision']) ? trim((string) $body['hw_revision']) : null;
+        if ($hw === '') {
+            $hw = null;
+        }
+
+        $pdo = Database::pdo();
+        $check = $pdo->prepare('SELECT id FROM devices WHERE serial = :serial LIMIT 1');
+        $check->execute([':serial' => $serial]);
+        if ($check->fetchColumn()) {
+            Response::error('serial_taken', 'Serial already registered', 409);
+        }
+
+        $now = self::nowMs();
+        $deviceId = Uuid::v4();
+        $claimSecret = DeviceAuth::mintToken();
+        $claimExpires = $now + self::CLAIM_TTL_MS;
+
+        $stmt = $pdo->prepare(
+            'INSERT INTO devices
+                (id, serial, hw_revision, status, owner_user_id, device_token_hash,
+                 claim_secret_hash, claim_expires_at, claim_used_at, notes,
+                 firmware_version, last_seen_at, claimed_at, created_at, updated_at,
+                 created_by_user_id)
+             VALUES
+                (:id, :serial, :hw_revision, :status, NULL, NULL,
+                 :claim_secret_hash, :claim_expires_at, NULL, :notes,
+                 NULL, NULL, NULL, :created_at, :updated_at, :created_by_user_id)'
+        );
+        $stmt->execute([
+            ':id' => $deviceId,
+            ':serial' => $serial,
+            ':hw_revision' => $hw,
+            ':status' => 'pre_provisioned',
+            ':claim_secret_hash' => DeviceAuth::hashToken($claimSecret),
+            ':claim_expires_at' => $claimExpires,
+            ':notes' => $notes,
+            ':created_at' => $now,
+            ':updated_at' => $now,
+            ':created_by_user_id' => $auth['user']['id'],
+        ]);
+
+        // Default empty state row so SPA/inventory can read immediately.
+        $emptyChannels = array_fill(0, 16, 0);
+        $state = $pdo->prepare(
+            'INSERT INTO device_state
+                (device_id, master_level, power_on, active_preset, fade_ms,
+                 channels_json, channel_names_json, colour_groups_json, raw_state_json, updated_at)
+             VALUES
+                (:device_id, 100, 0, NULL, 1000,
+                 :channels_json, NULL, :colour_groups_json, NULL, :updated_at)'
+        );
+        $state->execute([
+            ':device_id' => $deviceId,
+            ':channels_json' => json_encode($emptyChannels, JSON_UNESCAPED_SLASHES),
+            ':colour_groups_json' => '[]',
+            ':updated_at' => $now,
+        ]);
+
+        Activity::log('device.registered', $auth['user']['id'], $deviceId, [
+            'serial' => $serial,
+        ]);
+
+        $appBase = rtrim((string) Config::get('app_base', 'https://www.typhooneight.com/lynx_led'), '/');
+        $qrUrl = $appBase . '/claim?d=' . rawurlencode($deviceId)
+            . '&c=' . rawurlencode($claimSecret) . '&v=1';
+
+        Response::json([
+            'device_id' => $deviceId,
+            'serial' => $serial,
+            'status' => 'pre_provisioned',
+            'claim' => [
+                'secret' => $claimSecret,
+                'expires_at' => gmdate('c', (int) floor($claimExpires / 1000)),
+                'qr_url' => $qrUrl,
+            ],
+            'provisioning_blob' => [
+                'device_id' => $deviceId,
+                'claim_secret' => $claimSecret,
+                'api_base' => $appBase,
+            ],
+        ], 201);
+    }
+
+    /**
+     * POST /api/admin/devices/{device_id}/issue-token
+     * Admin/operator smoke helper: bind owner (caller) if needed and mint device_token once.
+     */
+    public static function issueToken(): void
+    {
+        self::ensureDb();
+        $auth = AuthService::requireUser(['administrator', 'operator']);
+        $deviceId = self::routeDeviceId();
+
+        $pdo = Database::pdo();
+        $stmt = $pdo->prepare(
+            'SELECT id, serial, status, owner_user_id FROM devices WHERE id = :id LIMIT 1'
+        );
+        $stmt->execute([':id' => $deviceId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) {
+            Response::error('not_found', 'Device not found', 404);
+        }
+
+        $status = (string) $row['status'];
+        if (in_array($status, ['revoked', 'retired'], true)) {
+            Response::error('conflict', 'Device is ' . $status, 409);
+        }
+
+        $now = self::nowMs();
+        $token = DeviceAuth::mintToken();
+        $ownerId = $row['owner_user_id'] ?: $auth['user']['id'];
+        $newStatus = in_array($status, ['pre_provisioned', 'claimed'], true) ? 'claimed' : $status;
+
+        $upd = $pdo->prepare(
+            'UPDATE devices
+             SET owner_user_id = :owner_user_id,
+                 device_token_hash = :device_token_hash,
+                 claim_secret_hash = NULL,
+                 claim_expires_at = NULL,
+                 claim_used_at = COALESCE(claim_used_at, :claim_used_at),
+                 status = :status,
+                 claimed_at = COALESCE(claimed_at, :claimed_at),
+                 updated_at = :updated_at
+             WHERE id = :id'
+        );
+        $upd->execute([
+            ':owner_user_id' => $ownerId,
+            ':device_token_hash' => DeviceAuth::hashToken($token),
+            ':claim_used_at' => $now,
+            ':status' => $newStatus,
+            ':claimed_at' => $now,
+            ':updated_at' => $now,
+            ':id' => $deviceId,
+        ]);
+
+        Activity::log('device.token_rotated', $auth['user']['id'], $deviceId, [
+            'via' => 'admin_issue_token',
+            'previous_status' => $status,
+        ]);
+
+        $appBase = rtrim((string) Config::get('app_base', 'https://www.typhooneight.com/lynx_led'), '/');
+        Response::json([
+            'device_id' => $deviceId,
+            'serial' => $row['serial'],
+            'status' => $newStatus,
+            'owner_user_id' => $ownerId,
+            'device_token' => $token,
+            'http' => [
+                'api_base' => $appBase,
+                'auth' => 'Authorization: Bearer <device_token>',
+                'headers' => ['X-Device-Id' => $deviceId],
+                'paths' => [
+                    'state' => '/api/device/state',
+                    'cmd' => '/api/device/cmd',
+                    'cmd_ack' => '/api/device/cmd/ack',
+                    'lwt' => '/api/device/lwt',
+                ],
+            ],
+        ]);
+    }
+
+    /**
+     * POST /api/admin/devices/{device_id}/commands
+     * Also used by owner route POST /api/devices/{device_id}/commands
+     */
+    public static function enqueueCommand(): void
+    {
+        self::ensureDb();
+        $deviceId = self::routeDeviceId();
+        $auth = AuthService::requireUser(null, false);
+
+        $pdo = Database::pdo();
+        $stmt = $pdo->prepare(
+            'SELECT id, status, owner_user_id FROM devices WHERE id = :id LIMIT 1'
+        );
+        $stmt->execute([':id' => $deviceId]);
+        $device = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($device === false) {
+            Response::error('not_found', 'Device not found', 404);
+        }
+
+        $role = (string) $auth['user']['role'];
+        $isStaff = in_array($role, ['administrator', 'operator'], true);
+        $isOwner = $device['owner_user_id'] !== null
+            && hash_equals((string) $device['owner_user_id'], (string) $auth['user']['id']);
+
+        if (!$isStaff && !$isOwner) {
+            $share = $pdo->prepare(
+                'SELECT id FROM device_shares
+                 WHERE device_id = :device_id AND user_id = :user_id AND revoked_at IS NULL
+                 LIMIT 1'
+            );
+            $share->execute([
+                ':device_id' => $deviceId,
+                ':user_id' => $auth['user']['id'],
+            ]);
+            if (!$share->fetchColumn()) {
+                Response::error('forbidden', 'Not allowed to control this device', 403);
+            }
+        }
+
+        if (in_array((string) $device['status'], ['revoked', 'retired', 'pre_provisioned'], true)) {
+            Response::error('conflict', 'Device cannot accept commands in status ' . $device['status'], 409);
+        }
+
+        $body = Request::jsonBody();
+        $op = isset($body['op']) ? (string) $body['op'] : '';
+        $allowed = [
+            'set_levels', 'recall_preset', 'set_master', 'set_power',
+            'set_fade', 'set_colour_cycle', 'ota_nudge', 'ping',
+        ];
+        if (!in_array($op, $allowed, true)) {
+            Response::error('invalid_op', 'Unknown or missing op', 400);
+        }
+
+        $payload = $body['payload'] ?? [];
+        if (!is_array($payload)) {
+            Response::error('invalid_body', 'payload must be an object', 400);
+        }
+
+        $ttlMs = isset($body['ttl_ms']) ? (int) $body['ttl_ms'] : 60_000;
+        if ($ttlMs < 0) {
+            $ttlMs = 0;
+        }
+        if ($ttlMs > 3_600_000) {
+            $ttlMs = 3_600_000;
+        }
+
+        $now = self::nowMs();
+        $cmdId = Uuid::v4();
+        $expiresAt = $ttlMs > 0 ? $now + $ttlMs : null;
+        $payloadJson = json_encode([
+            'op' => $op,
+            'payload' => $payload,
+        ], JSON_UNESCAPED_SLASHES);
+
+        $ins = $pdo->prepare(
+            'INSERT INTO device_command_queue
+                (id, device_id, payload_json, created_at, expires_at, delivered_at, acked_at)
+             VALUES
+                (:id, :device_id, :payload_json, :created_at, :expires_at, NULL, NULL)'
+        );
+        $ins->execute([
+            ':id' => $cmdId,
+            ':device_id' => $deviceId,
+            ':payload_json' => $payloadJson,
+            ':created_at' => $now,
+            ':expires_at' => $expiresAt,
+        ]);
+
+        Activity::log('device.cmd_enqueued', $auth['user']['id'], $deviceId, [
+            'cmd_id' => $cmdId,
+            'op' => $op,
+        ]);
+
+        Response::json([
+            'ok' => true,
+            'command' => [
+                'id' => $cmdId,
+                'device_id' => $deviceId,
+                'op' => $op,
+                'created_at' => $now,
+                'expires_at' => $expiresAt,
+            ],
+        ], 201);
+    }
+
+    private static function routeDeviceId(): string
+    {
+        $id = Request::routeParam('device_id');
+        if ($id === null || !DeviceAuth::isUuid($id)) {
+            Response::error('invalid_device_id', 'device_id path must be a UUID', 400);
+        }
+        return strtolower($id);
+    }
+
+    private static function generateSerial(): string
+    {
+        // Crockford base32 alphabet (no I,L,O,U).
+        $alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+        $bytes = random_bytes(8);
+        $out = '';
+        for ($i = 0; $i < 8; $i++) {
+            $out .= $alphabet[ord($bytes[$i]) % 32];
+        }
+        return 'LYNX-' . $out;
+    }
+
+    private static function nowMs(): int
+    {
+        return (int) round(microtime(true) * 1000);
+    }
+
+    private static function ensureDb(): void
+    {
+        try {
+            Database::pdo();
+        } catch (\Throwable) {
+            Response::error('db_unavailable', 'Database is not configured or unreachable', 503);
+        }
+    }
+}
