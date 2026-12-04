@@ -24,7 +24,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.3.0-device-api',
+            'version' => '0.4.0-levels-presets',
             'app_base' => Config::get('app_base'),
             'db' => [
                 'name_set' => $dbName !== '',
@@ -42,6 +42,15 @@ final class HealthController
                 'cmd_ack' => 'POST /api/device/cmd/ack',
                 'lwt' => 'POST /api/device/lwt',
             ],
+            'owner_api' => [
+                'devices' => 'GET /api/devices',
+                'state' => 'GET /api/devices/{id}/state',
+                'presets' => 'GET /api/devices/{id}/presets',
+                'save_preset' => 'PUT /api/devices/{id}/presets/{slot}',
+                'fade' => 'PATCH /api/devices/{id}/fade',
+                'commands' => 'POST /api/devices/{id}/commands',
+            ],
+
             'ts' => (int) round(microtime(true) * 1000),
         ]);
     }

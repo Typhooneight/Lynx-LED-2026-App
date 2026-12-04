@@ -21,6 +21,16 @@ final class Router
         $this->map('POST', $path, $handler);
     }
 
+    public function put(string $path, callable $handler): void
+    {
+        $this->map('PUT', $path, $handler);
+    }
+
+    public function patch(string $path, callable $handler): void
+    {
+        $this->map('PATCH', $path, $handler);
+    }
+
     public function map(string $method, string $path, callable $handler): void
     {
         $method = strtoupper($method);

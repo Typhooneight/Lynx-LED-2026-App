@@ -5,6 +5,7 @@ use Lynx\Controllers\AdminDeviceController;
 use Lynx\Controllers\AuthController;
 use Lynx\Controllers\DeviceController;
 use Lynx\Controllers\HealthController;
+use Lynx\Controllers\OwnerDeviceController;
 use Lynx\Router;
 
 /** @var Router $router */
@@ -30,8 +31,15 @@ $router->get('/device/cmd', [DeviceController::class, 'cmd']);
 $router->post('/device/cmd/ack', [DeviceController::class, 'cmdAck']);
 $router->post('/device/lwt', [DeviceController::class, 'lwt']);
 
-// Admin / owner stubs (session auth) — register, issue token, enqueue cmds
+// Session owner / share — list, state, presets, fade, commands
+$router->get('/devices', [OwnerDeviceController::class, 'listMine']);
+$router->get('/devices/{device_id}/state', [OwnerDeviceController::class, 'getState']);
+$router->get('/devices/{device_id}/presets', [OwnerDeviceController::class, 'listPresets']);
+$router->put('/devices/{device_id}/presets/{slot}', [OwnerDeviceController::class, 'savePreset']);
+$router->patch('/devices/{device_id}/fade', [OwnerDeviceController::class, 'setFade']);
+$router->post('/devices/{device_id}/commands', [AdminDeviceController::class, 'enqueueCommand']);
+
+// Admin / operator stubs — register, issue token, enqueue cmds
 $router->post('/admin/devices/register', [AdminDeviceController::class, 'register']);
 $router->post('/admin/devices/{device_id}/issue-token', [AdminDeviceController::class, 'issueToken']);
 $router->post('/admin/devices/{device_id}/commands', [AdminDeviceController::class, 'enqueueCommand']);
-$router->post('/devices/{device_id}/commands', [AdminDeviceController::class, 'enqueueCommand']);
