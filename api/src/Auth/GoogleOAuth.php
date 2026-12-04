@@ -11,7 +11,9 @@ final class GoogleOAuth
 {
     private const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
     private const TOKEN_URL = 'https://oauth2.googleapis.com/token';
-    private const USERINFO_URL = 'https://openidconnect.googleapis.com/userinfo';
+    // Note: /userinfo (no /v1) returns 404 — must use /v1/userinfo.
+    private const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
+    private const USERINFO_URL_FALLBACK = 'https://www.googleapis.com/oauth2/v3/userinfo';
 
     public static function start(?string $returnTo = null): void
     {
@@ -72,19 +74,25 @@ final class GoogleOAuth
             'redirect_uri' => OAuthService::redirectUri('google'),
             'grant_type' => 'authorization_code',
         ]);
-        $accessToken = is_array($tokenRes['json']) ? (string) ($tokenRes['json']['access_token'] ?? '') : '';
+        $tokenJson = is_array($tokenRes['json']) ? $tokenRes['json'] : null;
+        $accessToken = $tokenJson !== null ? (string) ($tokenJson['access_token'] ?? '') : '';
+        $idToken = $tokenJson !== null ? (string) ($tokenJson['id_token'] ?? '') : '';
         if ($tokenRes['status'] < 200 || $tokenRes['status'] >= 300 || $accessToken === '') {
+            $gErr = $tokenJson !== null ? (string) ($tokenJson['error'] ?? 'token_exchange_failed') : 'token_exchange_failed';
             OAuthService::redirect(OAuthService::spaErrorUrl(
-                'token_exchange_failed',
+                $gErr !== '' ? $gErr : 'token_exchange_failed',
                 'Google token exchange failed'
             ));
         }
 
-        $infoRes = HttpClient::request('GET', self::USERINFO_URL, [
-            'Authorization' => 'Bearer ' . $accessToken,
-        ]);
-        $info = $infoRes['json'];
-        if (!is_array($info) || empty($info['sub'])) {
+        $info = self::fetchUserInfo($accessToken);
+
+        // Fallback: claims from id_token issued in the same token response (openid scope).
+        if (($info === null || empty($info['sub'])) && $idToken !== '') {
+            $info = self::claimsFromIdToken($idToken);
+        }
+
+        if ($info === null || empty($info['sub'])) {
             OAuthService::redirect(OAuthService::spaErrorUrl(
                 'userinfo_failed',
                 'Could not read Google profile'
@@ -93,6 +101,9 @@ final class GoogleOAuth
 
         $email = isset($info['email']) ? (string) $info['email'] : null;
         $verified = !empty($info['email_verified']);
+        if (is_string($info['email_verified'] ?? null)) {
+            $verified = $info['email_verified'] === 'true';
+        }
         $name = isset($info['name']) ? (string) $info['name'] : null;
 
         try {
@@ -111,5 +122,45 @@ final class GoogleOAuth
         }
 
         OAuthService::redirect(OAuthService::spaCallbackUrl($token, $parsed['return_to']));
+    }
+
+    /** @return array<string, mixed>|null */
+    private static function fetchUserInfo(string $accessToken): ?array
+    {
+        $headers = ['Authorization' => 'Bearer ' . $accessToken];
+        foreach ([self::USERINFO_URL, self::USERINFO_URL_FALLBACK] as $url) {
+            $infoRes = HttpClient::request('GET', $url, $headers);
+            if (is_array($infoRes['json']) && !empty($infoRes['json']['sub'])) {
+                return $infoRes['json'];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Use id_token payload from Google's token endpoint (TLS). Not a substitute for
+     * full JWKS verify, but safe enough as fallback after a successful code exchange.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function claimsFromIdToken(string $jwt): ?array
+    {
+        $decoded = Jwt::decodeUnverified($jwt);
+        if ($decoded === null) {
+            return null;
+        }
+        $payload = $decoded['payload'];
+        $aud = $payload['aud'] ?? null;
+        $clientId = (string) Config::get('oauth.google.client_id');
+        $audOk = is_string($aud)
+            ? hash_equals($clientId, $aud)
+            : (is_array($aud) && in_array($clientId, $aud, true));
+        $iss = (string) ($payload['iss'] ?? '');
+        $issOk = $iss === 'https://accounts.google.com' || $iss === 'accounts.google.com';
+        $exp = (int) ($payload['exp'] ?? 0);
+        if (!$audOk || !$issOk || $exp < time() - 60 || empty($payload['sub'])) {
+            return null;
+        }
+        return $payload;
     }
 }
