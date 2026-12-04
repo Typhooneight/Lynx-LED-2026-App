@@ -62,6 +62,7 @@ final class HealthController
             'admin_api' => [
                 'inventory' => 'GET /api/admin/devices',
                 'register' => 'POST /api/admin/devices/register',
+                'reissue_claim' => 'POST /api/admin/devices/{id}/reissue-claim',
                 'ota_targets' => 'GET|POST /api/admin/ota/targets',
                 'ota_nudge' => 'POST /api/admin/ota/targets/{id}/nudge',
                 'ota_deactivate' => 'POST /api/admin/ota/targets/{id}/deactivate',

@@ -648,6 +648,22 @@ export async function registerDevice(input: {
   return parseJson(res)
 }
 
+/** Rotate claim secret for a pre_provisioned device; returns fresh qr_url once. */
+export async function reissueClaim(deviceId: string): Promise<{
+  device_id?: string
+  serial?: string
+  status?: string
+  claim?: { secret: string; expires_at: string; qr_url: string }
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch(`/admin/devices/${encodeURIComponent(deviceId)}/reissue-claim`, {
+    method: 'POST',
+    body: '{}',
+  })
+  return parseJson(res)
+}
+
 export async function issueDeviceToken(deviceId: string): Promise<{
   device_id?: string
   serial?: string

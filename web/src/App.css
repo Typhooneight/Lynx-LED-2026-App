@@ -634,6 +634,37 @@
   font-size: 0.8rem;
 }
 
+.inventory-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.inventory-qr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.55rem;
+  height: 1.55rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.inventory-qr-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.inventory-qr-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
 .ota-current {
   border-top: 1px solid var(--line);
   padding-top: 1rem;

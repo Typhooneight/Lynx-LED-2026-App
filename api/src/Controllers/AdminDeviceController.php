@@ -170,6 +170,81 @@ final class AdminDeviceController
     }
 
     /**
+     * POST /api/admin/devices/{device_id}/reissue-claim
+     * Rotate claim secret for a pre_provisioned device and return a fresh claim QR URL once.
+     * Plaintext secret is never stored; previous claim links become invalid immediately.
+     */
+    public static function reissueClaim(): void
+    {
+        self::ensureDb();
+        SchemaPatch::ensureDeviceDisplayName();
+        $auth = AuthService::requireUser(['administrator', 'operator']);
+        $deviceId = self::routeDeviceId();
+
+        $pdo = Database::pdo();
+        $stmt = $pdo->prepare(
+            'SELECT id, serial, status FROM devices WHERE id = :id LIMIT 1'
+        );
+        $stmt->execute([':id' => $deviceId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) {
+            Response::error('not_found', 'Device not found', 404);
+        }
+
+        $status = (string) $row['status'];
+        if ($status !== 'pre_provisioned') {
+            Response::error(
+                'conflict',
+                'Claim QR re-issue is only allowed while status is pre_provisioned (current: '
+                    . $status . ')',
+                409
+            );
+        }
+
+        $now = self::nowMs();
+        $claimSecret = DeviceAuth::mintToken();
+        $claimExpires = $now + self::CLAIM_TTL_MS;
+
+        $upd = $pdo->prepare(
+            'UPDATE devices
+             SET claim_secret_hash = :claim_secret_hash,
+                 claim_expires_at = :claim_expires_at,
+                 claim_used_at = NULL,
+                 updated_at = :updated_at
+             WHERE id = :id AND status = :status'
+        );
+        $upd->execute([
+            ':claim_secret_hash' => DeviceAuth::hashToken($claimSecret),
+            ':claim_expires_at' => $claimExpires,
+            ':updated_at' => $now,
+            ':id' => $deviceId,
+            ':status' => 'pre_provisioned',
+        ]);
+        if ($upd->rowCount() < 1) {
+            Response::error('conflict', 'Device is no longer pre_provisioned', 409);
+        }
+
+        Activity::log('device.claim_reissued', $auth['user']['id'], $deviceId, [
+            'serial' => $row['serial'],
+        ]);
+
+        $appBase = rtrim((string) Config::get('app_base', 'https://www.typhooneight.com/lynx_led'), '/');
+        $qrUrl = $appBase . '/claim?d=' . rawurlencode($deviceId)
+            . '&c=' . rawurlencode($claimSecret) . '&v=1';
+
+        Response::json([
+            'device_id' => $deviceId,
+            'serial' => $row['serial'],
+            'status' => 'pre_provisioned',
+            'claim' => [
+                'secret' => $claimSecret,
+                'expires_at' => gmdate('c', (int) floor($claimExpires / 1000)),
+                'qr_url' => $qrUrl,
+            ],
+        ]);
+    }
+
+    /**
      * POST /api/admin/devices/{device_id}/issue-token
      * Admin/operator smoke helper: bind owner (caller) if needed and mint device_token once.
      */

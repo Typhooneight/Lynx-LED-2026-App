@@ -163,6 +163,7 @@ Auth on every device route: `Authorization: Bearer <device_token>` (or `X-Device
 | POST | `/lynx_led/api/devices/{device_id}/shares/revoke` | Revoke invite or share |
 | GET | `/lynx_led/api/admin/devices` | Staff inventory (status / serial / owner) |
 | POST | `/lynx_led/api/admin/devices/register` | Admin / Operator — pre-provision + claim secret once |
+| POST | `/lynx_led/api/admin/devices/{device_id}/reissue-claim` | Admin / Operator — rotate claim secret + return claim QR URL once |
 | POST | `/lynx_led/api/admin/devices/{device_id}/issue-token` | Admin / Operator — mint `device_token` once (smoke / SoftAP) |
 | POST | `/lynx_led/api/admin/devices/{device_id}/commands` | Admin / Operator — same enqueue |
 | GET | `/lynx_led/api/admin/ota/targets` | Active fleet + device OTA pins |

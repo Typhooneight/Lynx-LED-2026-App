@@ -60,6 +60,7 @@ $router->post('/devices/{device_id}/commands', [AdminDeviceController::class, 'e
 // Admin / operator
 $router->get('/admin/devices', [AdminDeviceController::class, 'inventory']);
 $router->post('/admin/devices/register', [AdminDeviceController::class, 'register']);
+$router->post('/admin/devices/{device_id}/reissue-claim', [AdminDeviceController::class, 'reissueClaim']);
 $router->post('/admin/devices/{device_id}/issue-token', [AdminDeviceController::class, 'issueToken']);
 $router->post('/admin/devices/{device_id}/commands', [AdminDeviceController::class, 'enqueueCommand']);
 
