@@ -8,6 +8,7 @@ use Lynx\Auth\AuthService;
 use Lynx\Auth\DeviceAuth;
 use Lynx\Config;
 use Lynx\Database;
+use Lynx\DeviceAccess;
 use Lynx\Request;
 use Lynx\Response;
 use Lynx\Uuid;
@@ -210,37 +211,9 @@ final class AdminDeviceController
     {
         self::ensureDb();
         $deviceId = self::routeDeviceId();
-        $auth = AuthService::requireUser(null, false);
-
-        $pdo = Database::pdo();
-        $stmt = $pdo->prepare(
-            'SELECT id, status, owner_user_id FROM devices WHERE id = :id LIMIT 1'
-        );
-        $stmt->execute([':id' => $deviceId]);
-        $device = $stmt->fetch(PDO::FETCH_ASSOC);
-        if ($device === false) {
-            Response::error('not_found', 'Device not found', 404);
-        }
-
-        $role = (string) $auth['user']['role'];
-        $isStaff = in_array($role, ['administrator', 'operator'], true);
-        $isOwner = $device['owner_user_id'] !== null
-            && hash_equals((string) $device['owner_user_id'], (string) $auth['user']['id']);
-
-        if (!$isStaff && !$isOwner) {
-            $share = $pdo->prepare(
-                'SELECT id FROM device_shares
-                 WHERE device_id = :device_id AND user_id = :user_id AND revoked_at IS NULL
-                 LIMIT 1'
-            );
-            $share->execute([
-                ':device_id' => $deviceId,
-                ':user_id' => $auth['user']['id'],
-            ]);
-            if (!$share->fetchColumn()) {
-                Response::error('forbidden', 'Not allowed to control this device', 403);
-            }
-        }
+        $ctx = DeviceAccess::requireControl($deviceId);
+        $device = $ctx['device'];
+        $auth = $ctx['auth'];
 
         if (in_array((string) $device['status'], ['revoked', 'retired', 'pre_provisioned'], true)) {
             Response::error('conflict', 'Device cannot accept commands in status ' . $device['status'], 409);
@@ -277,6 +250,7 @@ final class AdminDeviceController
             'payload' => $payload,
         ], JSON_UNESCAPED_SLASHES);
 
+        $pdo = Database::pdo();
         $ins = $pdo->prepare(
             'INSERT INTO device_command_queue
                 (id, device_id, payload_json, created_at, expires_at, delivered_at, acked_at)

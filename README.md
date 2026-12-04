@@ -137,14 +137,19 @@ Auth on every device route: `Authorization: Bearer <device_token>` (or `X-Device
 | POST | `/lynx_led/api/device/cmd/ack` | Sets `acked_at` on queue rows |
 | POST | `/lynx_led/api/device/lwt` | Graceful offline |
 
-### Admin / owner stubs (session Bearer)
+### Admin / owner (session Bearer)
 
 | Method | Path | Who |
 |--------|------|-----|
+| GET | `/lynx_led/api/devices` | My devices (owned + shared; staff sees non-retired) |
+| GET | `/lynx_led/api/devices/{device_id}/state` | Live `device_state` snapshot |
+| GET | `/lynx_led/api/devices/{device_id}/presets` | OFF metadata + slots 1–12 |
+| PUT | `/lynx_led/api/devices/{device_id}/presets/{slot}` | Save named preset snapshot |
+| PATCH | `/lynx_led/api/devices/{device_id}/fade` | Persist fade + enqueue `set_fade` |
+| POST | `/lynx_led/api/devices/{device_id}/commands` | Owner / share / staff — enqueue `op` + `payload` |
 | POST | `/lynx_led/api/admin/devices/register` | Admin / Operator — pre-provision + claim secret once |
 | POST | `/lynx_led/api/admin/devices/{device_id}/issue-token` | Admin / Operator — mint `device_token` once (smoke / SoftAP) |
-| POST | `/lynx_led/api/admin/devices/{device_id}/commands` | Admin / Operator — enqueue `op` + `payload` |
-| POST | `/lynx_led/api/devices/{device_id}/commands` | Owner / share / staff — same enqueue |
+| POST | `/lynx_led/api/admin/devices/{device_id}/commands` | Admin / Operator — same enqueue |
 
 Never put device tokens or claim secrets in git, PR bodies, or public docs.
 
@@ -156,7 +161,9 @@ Never put device tokens or claim secrets in git, PR bodies, or public docs.
 |-------|---------|
 | `/lynx_led/` | Home |
 | `/lynx_led/login` · `/register` · `/change-password` | Auth |
-| `/lynx_led/levels` · `/presets` · `/settings` | Signed-in shells |
+| `/lynx_led/levels` | Channel + master controls; save to preset; enqueue cmds |
+| `/lynx_led/presets` | OFF + 12 presets, fade, recall |
+| `/lynx_led/settings` | Placeholder |
 | `/lynx_led/admin/*` | Staff-only stubs |
 
 ---
