@@ -96,6 +96,7 @@ final class AppleOAuth
                 $appleErr = is_array($tokenRes['json'])
                     ? (string) ($tokenRes['json']['error'] ?? 'token_exchange_failed')
                     : 'token_exchange_failed';
+                // Surface Apple's error code (e.g. invalid_client) without secrets.
                 OAuthService::redirect(OAuthService::spaErrorUrl(
                     $appleErr !== '' ? $appleErr : 'token_exchange_failed',
                     'Apple token exchange failed (' . $appleErr . '). Check Services ID, Team ID, Key ID, and .p8 linkage.'
