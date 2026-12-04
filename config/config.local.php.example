@@ -1,0 +1,27 @@
+<?php
+/**
+ * Example local override — copy to config.local.php (gitignored).
+ * Fill DB credentials and the one-time bootstrap admin password from the PDF.
+ * Never commit config.local.php.
+ */
+declare(strict_types=1);
+
+return [
+    'env' => 'production',
+    'app_base' => 'https://www.typhooneight.com/lynx_led',
+
+    'db' => [
+        'host' => 'localhost',
+        'port' => 3306,
+        'name' => 'typhoone_lynx_led',
+        'user' => 'typhoone_lynx_led',
+        'pass' => 'REPLACE_ME',
+    ],
+
+    'bootstrap' => [
+        'admin_email' => 'admin',
+        'admin_display_name' => 'Administrator',
+        // PDF bootstrap password goes here once — force-changed on first login.
+        'admin_password' => 'REPLACE_WITH_PDF_BOOTSTRAP_PASSWORD',
+    ],
+];

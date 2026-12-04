@@ -7,7 +7,7 @@
  *
  * Prefer placing config.local.php outside public_html when possible, or keep it
  * in this repo's config/ folder and deny web access via .htaccess.
- * Do not commit real credentials.
+ * Do not commit real credentials or the PDF bootstrap password.
  */
 declare(strict_types=1);
 
@@ -24,6 +24,24 @@ return [
         // Leave empty in example; set via env or config.local.php only.
         'pass' => getenv('LYNX_DB_PASS') ?: '',
         'charset' => 'utf8mb4',
+    ],
+
+    // Session tokens (SHA-256 hashed in MySQL `sessions`).
+    'session' => [
+        'ttl_days' => 30,
+        'cookie_name' => 'lynx_session',
+        'cookie_path' => '/lynx_led',
+    ],
+
+    // Bootstrap administrator — PDF default credentials, seed only.
+    // Set password in config.local.php (gitignored). After first successful
+    // seed, app_settings.bootstrap.admin_seeded is true and must_change_password=1.
+    // Run: php api/bin/seed-bootstrap-admin.php  OR  GET /api/auth/bootstrap
+    'bootstrap' => [
+        'admin_email' => getenv('LYNX_BOOTSTRAP_ADMIN_EMAIL') ?: 'admin',
+        'admin_display_name' => 'Administrator',
+        // Never put the real PDF password in this committed example.
+        'admin_password' => getenv('LYNX_BOOTSTRAP_ADMIN_PASSWORD') ?: '',
     ],
 
     // Heartbeat TTL (ms) — missed state POST → offline (see HTTP API doc).

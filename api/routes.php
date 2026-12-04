@@ -10,11 +10,18 @@ use Lynx\Router;
 $router->get('/health', [HealthController::class, 'handle']);
 $router->get('/healthz', [HealthController::class, 'handle']);
 
-// Human auth stubs (session / JWT — implement next)
+// Local email/password auth (sessions: Bearer token + optional cookie)
+$router->post('/auth/register', [AuthController::class, 'register']);
 $router->post('/auth/login', [AuthController::class, 'login']);
 $router->post('/auth/logout', [AuthController::class, 'logout']);
 $router->get('/auth/me', [AuthController::class, 'me']);
 $router->post('/auth/change-password', [AuthController::class, 'changePassword']);
+$router->get('/auth/bootstrap', [AuthController::class, 'bootstrapStatus']);
+$router->post('/auth/bootstrap', [AuthController::class, 'bootstrapStatus']);
+
+// OAuth hooks (deferred)
+$router->get('/auth/oauth/google', [AuthController::class, 'oauthGoogle']);
+$router->get('/auth/oauth/apple', [AuthController::class, 'oauthApple']);
 
 // MQTT-style HTTPS device stubs (not a broker)
 $router->post('/device/state', [DeviceController::class, 'state']);

@@ -1,12 +1,15 @@
 import { Link } from 'react-router-dom'
+import { useAuth } from '../auth/AuthContext'
 
 export default function AdminShell() {
+  const { user } = useAuth()
+
   return (
     <section className="page">
       <h1>Admin</h1>
       <p className="lede">
-        Role-gated administration (Administrator / Operator). Bootstrap admin seed and force
-        password change land in a later auth phase — no production credentials in this repo.
+        Signed in as <code>{user?.email}</code> ({user?.role}). User CRUD, inventory, and
+        activity log screens land next — this hub is role-gated.
       </p>
       <div className="stub-panel">
         <div className="admin-links">

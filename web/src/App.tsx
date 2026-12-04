@@ -1,13 +1,20 @@
 import { NavLink, Route, Routes } from 'react-router-dom'
 import './App.css'
+import { useAuth } from './auth/AuthContext'
+import RequireAuth from './components/RequireAuth'
 import AdminShell from './pages/AdminShell'
+import ChangePassword from './pages/ChangePassword'
 import Home from './pages/Home'
 import Levels from './pages/Levels'
+import Login from './pages/Login'
 import Placeholder from './pages/Placeholder'
 import Presets from './pages/Presets'
+import Register from './pages/Register'
 import Settings from './pages/Settings'
 
 export default function App() {
+  const { user, loading, logout } = useAuth()
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -18,42 +25,87 @@ export default function App() {
           <NavLink to="/levels">Levels</NavLink>
           <NavLink to="/presets">Presets</NavLink>
           <NavLink to="/settings">Settings</NavLink>
-          <NavLink to="/admin">Admin</NavLink>
+          {(user?.role === 'administrator' || user?.role === 'operator') && (
+            <NavLink to="/admin">Admin</NavLink>
+          )}
+          {!loading && !user && <NavLink to="/login">Sign in</NavLink>}
+          {!loading && user && (
+            <button type="button" className="nav-btn" onClick={() => void logout()}>
+              Sign out
+            </button>
+          )}
         </nav>
       </header>
 
       <main className="main">
         <Routes>
           <Route path="/" element={<Home />} />
-          <Route path="/levels" element={<Levels />} />
-          <Route path="/presets" element={<Presets />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="/admin" element={<AdminShell />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
+          <Route path="/change-password" element={<ChangePassword />} />
+          <Route
+            path="/levels"
+            element={
+              <RequireAuth>
+                <Levels />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/presets"
+            element={
+              <RequireAuth>
+                <Presets />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/settings"
+            element={
+              <RequireAuth>
+                <Settings />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <RequireAuth staffOnly>
+                <AdminShell />
+              </RequireAuth>
+            }
+          />
           <Route
             path="/admin/users"
             element={
-              <Placeholder
-                title="Users"
-                note="Administrator user CRUD + role assign — Phase 5 stub."
-              />
+              <RequireAuth roles={['administrator']}>
+                <Placeholder
+                  title="Users"
+                  note="Administrator user CRUD + role assign — Phase 5 stub."
+                />
+              </RequireAuth>
             }
           />
           <Route
             path="/admin/inventory"
             element={
-              <Placeholder
-                title="Inventory"
-                note="Field inventory (serial, status, owner, firmware) — Phase 5 stub."
-              />
+              <RequireAuth staffOnly>
+                <Placeholder
+                  title="Inventory"
+                  note="Field inventory (serial, status, owner, firmware) — Phase 5 stub."
+                />
+              </RequireAuth>
             }
           />
           <Route
             path="/admin/activity"
             element={
-              <Placeholder
-                title="Activity log"
-                note="Read activity events from MySQL — Phase 5 stub."
-              />
+              <RequireAuth staffOnly>
+                <Placeholder
+                  title="Activity log"
+                  note="Read activity events from MySQL — Phase 5 stub."
+                />
+              </RequireAuth>
             }
           />
           <Route
