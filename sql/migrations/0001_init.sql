@@ -201,6 +201,12 @@ CREATE TABLE activity_log (
 -- Fleet default: scope='fleet' AND device_id IS NULL.
 -- Per-device pin overrides fleet when present and active.
 -- Partial uniqueness via generated columns (MySQL 8).
+--
+-- fk_ota_device uses ON DELETE RESTRICT (not CASCADE): MySQL 8.0 InnoDB on
+-- Ace Host (8.0.46-cll-lve) rejects errno 1215 when CASCADE/SET NULL is paired
+-- with a STORED generated column that references the same FK base column
+-- (device_active_key ← device_id). Delete device OTA pins in app code before
+-- deleting the device, or deactivate them first.
 
 CREATE TABLE ota_targets (
   id             CHAR(36)     NOT NULL,
@@ -227,7 +233,7 @@ CREATE TABLE ota_targets (
   UNIQUE KEY ux_ota_device_active (device_active_key),
   KEY ix_ota_targets_device (device_id),
   KEY ix_ota_targets_active (is_active, scope),
-  CONSTRAINT fk_ota_device FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ota_device FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE RESTRICT,
   CONSTRAINT fk_ota_set_by FOREIGN KEY (set_by_user_id) REFERENCES users(id) ON DELETE SET NULL,
   CONSTRAINT chk_ota_scope_device CHECK (
     (scope = 'fleet' AND device_id IS NULL) OR
