@@ -93,9 +93,12 @@ final class AppleOAuth
                     }
                 }
             } elseif ($claims === null) {
+                $appleErr = is_array($tokenRes['json'])
+                    ? (string) ($tokenRes['json']['error'] ?? 'token_exchange_failed')
+                    : 'token_exchange_failed';
                 OAuthService::redirect(OAuthService::spaErrorUrl(
-                    'token_exchange_failed',
-                    'Apple token exchange failed'
+                    $appleErr !== '' ? $appleErr : 'token_exchange_failed',
+                    'Apple token exchange failed (' . $appleErr . '). Check Services ID, Team ID, Key ID, and .p8 linkage.'
                 ));
             }
         }
@@ -103,7 +106,7 @@ final class AppleOAuth
         if ($claims === null || empty($claims['sub'])) {
             OAuthService::redirect(OAuthService::spaErrorUrl(
                 'id_token_invalid',
-                'Could not verify Apple identity token'
+                'Could not verify Apple identity token (JWKS/signature). Retry sign-in; if it persists, contact support.'
             ));
         }
 
@@ -172,6 +175,9 @@ final class AppleOAuth
     }
 
     /**
+     * Verify Apple id_token via JWKS. Apple currently signs with RS256 (RSA);
+     * ES256 is still accepted if keys rotate that way.
+     *
      * @return array<string, mixed>|null
      */
     private static function verifyIdToken(string $jwt): ?array
@@ -182,7 +188,7 @@ final class AppleOAuth
         }
         $kid = (string) ($decoded['header']['kid'] ?? '');
         $alg = (string) ($decoded['header']['alg'] ?? '');
-        if ($alg !== 'ES256' || $kid === '') {
+        if ($kid === '' || !in_array($alg, ['RS256', 'ES256'], true)) {
             return null;
         }
 
@@ -206,7 +212,7 @@ final class AppleOAuth
             return null;
         }
 
-        $payload = Jwt::verifyEs256($jwt, $pem);
+        $payload = Jwt::verify($jwt, $pem);
         if ($payload === null) {
             return null;
         }
