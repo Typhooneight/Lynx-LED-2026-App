@@ -158,10 +158,19 @@ Auth on every device route: `Authorization: Bearer <device_token>` (or `X-Device
 | POST | `/lynx_led/api/admin/devices/register` | Admin / Operator — pre-provision + claim secret once |
 | POST | `/lynx_led/api/admin/devices/{device_id}/issue-token` | Admin / Operator — mint `device_token` once (smoke / SoftAP) |
 | POST | `/lynx_led/api/admin/devices/{device_id}/commands` | Admin / Operator — same enqueue |
+| GET | `/lynx_led/api/admin/ota/targets` | Active fleet + device OTA pins |
+| POST | `/lynx_led/api/admin/ota/targets` | Set fleet/device target; enqueue `ota_nudge` |
+| POST | `/lynx_led/api/admin/ota/targets/{id}/nudge` | Re-enqueue `ota_nudge` |
+| POST | `/lynx_led/api/admin/ota/targets/{id}/deactivate` | Deactivate active target |
 
 Never put device tokens or claim secrets in git, PR bodies, or public docs.
 
 Schema patch: `sql/migrations/0002_device_display_name.sql` (also auto-applied by PHP `SchemaPatch` on first Settings/list/claim touch).
+
+### GitHub Releases OTA
+
+Release assets and `ota_nudge` payload: [`docs/ota-github-releases.md`](docs/ota-github-releases.md).  
+Admin UI: `/lynx_led/admin/ota`. Companion firmware must HTTPS-pull + verify sha256 (follow-up in firmware repo).
 
 ---
 
@@ -176,10 +185,10 @@ Schema patch: `sql/migrations/0002_device_display_name.sql` (also auto-applied b
 | `/lynx_led/levels` | Channel + master controls; save to preset; enqueue cmds |
 | `/lynx_led/presets` | OFF + 12 presets, fade, recall |
 | `/lynx_led/settings` | Channel names, fade, rename, share invites |
-| `/lynx_led/admin` · `/admin/inventory` | Staff hub + inventory stub |
+| `/lynx_led/admin` · `/admin/inventory` · `/admin/ota` | Staff hub, inventory, OTA targets |
 
 ---
 
 ## Next phases
 
-Claim QR UI → USB inventory SPA → OTA targets → Google/Apple OAuth → voice.
+Firmware HTTPS OTA pull + sha256 → Google/Apple OAuth → voice.
