@@ -265,7 +265,13 @@ export async function claimDevice(
     mode?: string
     ap_ssid_prefix?: string
     device_token?: string
-    http?: { api_base?: string }
+    http?: {
+      api_base?: string
+      device_id?: string
+      auth?: string
+      paths?: Record<string, string>
+      logical_topics?: Record<string, string>
+    }
   }
   error?: string
   message?: string

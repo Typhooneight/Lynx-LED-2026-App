@@ -8,6 +8,7 @@ import {
   type FirmwareFlashDefaults,
   type FirmwareRelease,
 } from '../api/devices'
+import SoftApProvision from '../components/SoftApProvision'
 import { flashEsp8266, type FlashPhase } from '../flash/espFlash'
 import {
   checkWebSerialSupport,
@@ -69,6 +70,7 @@ export default function AdminFlash() {
   const [regBusy, setRegBusy] = useState(false)
   const [claimUrl, setClaimUrl] = useState<string | null>(null)
   const [regDeviceId, setRegDeviceId] = useState<string | null>(null)
+  const [regDeviceSerial, setRegDeviceSerial] = useState<string | null>(null)
   const [issuedToken, setIssuedToken] = useState<string | null>(null)
   const [regMsg, setRegMsg] = useState<string | null>(null)
 
@@ -253,6 +255,7 @@ export default function AdminFlash() {
     setRegMsg(null)
     setClaimUrl(null)
     setIssuedToken(null)
+    setRegDeviceSerial(null)
     try {
       const res = await registerDevice({
         serial: regSerial.trim() || undefined,
@@ -264,6 +267,7 @@ export default function AdminFlash() {
         return
       }
       setRegDeviceId(res.device_id)
+      setRegDeviceSerial(res.serial ?? regSerial)
       setRegSerial(res.serial ?? regSerial)
       setClaimUrl(res.claim?.qr_url ?? null)
       setRegMsg(`Registered ${res.serial} (${res.status}). Share the claim QR with the owner.`)
@@ -284,7 +288,7 @@ export default function AdminFlash() {
       }
       setIssuedToken(res.device_token)
       setRegMsg(
-        'Device token minted once — copy it into SoftAP / secrets.h lab setup. Do not commit it.',
+        'Device token minted once — use SoftAP handoff below immediately (token stays in memory only).',
       )
     } finally {
       setRegBusy(false)
@@ -539,10 +543,14 @@ export default function AdminFlash() {
               </a>
             </p>
           ) : null}
-          {issuedToken ? (
-            <p className="form-error">
-              Token (once): <code>{issuedToken}</code>
-            </p>
+          {issuedToken && regDeviceId ? (
+            <SoftApProvision
+              heading="Lab SoftAP handoff"
+              deviceId={regDeviceId}
+              serial={(regDeviceSerial ?? regSerial) || 'LYNX'}
+              deviceToken={issuedToken}
+              onClearToken={() => setIssuedToken(null)}
+            />
           ) : null}
         </div>
       )}

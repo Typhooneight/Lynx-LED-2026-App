@@ -187,6 +187,11 @@ Admin UI: `/lynx_led/admin/ota`. Companion firmware must HTTPS-pull + verify sha
 First bring-up flash from Chrome/Edge: [`docs/admin-usb-web-serial.md`](docs/admin-usb-web-serial.md).  
 Admin UI: `/lynx_led/admin/flash` (`esptool-js` + Web Serial). Safari unsupported.
 
+### SoftAP Wi‑Fi handoff (post-claim)
+
+After claim (or lab Issue device token), the SPA guides SoftAP provision: join `Lynx-XXXX`, POST Wi‑Fi + `device_token` + `api_base` to `http://192.168.4.1/`.  
+Details: [`docs/softap-wifi-handoff.md`](docs/softap-wifi-handoff.md). Token stays in memory only.
+
 ---
 
 ## SPA routes
@@ -195,7 +200,7 @@ Admin UI: `/lynx_led/admin/flash` (`esptool-js` + Web Serial). Safari unsupporte
 |-------|---------|
 | `/lynx_led/` | Home |
 | `/lynx_led/login` · `/oauth/callback` · `/register` · `/change-password` | Auth (OAuth buttons when configured) |
-| `/lynx_led/claim?d=&c=&v=1` | Claim QR deep link |
+| `/lynx_led/claim?d=&c=&v=1` | Claim QR deep link → SoftAP Wi‑Fi handoff |
 | `/lynx_led/share?d=&i=&v=1` | Share invite accept |
 | `/lynx_led/levels` | Channel + master controls; save to preset; enqueue cmds |
 | `/lynx_led/presets` | OFF + 12 presets, fade, recall |
