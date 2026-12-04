@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Local secrets — never commit
+.env
+.env.local
+config/config.local.php
+*.local.php
+
+# IDE / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
