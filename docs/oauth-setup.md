@@ -57,6 +57,24 @@ Requires an [Apple Developer Program](https://developer.apple.com/) membership.
    - **Key ID** → `oauth.apple.key_id`
    - **`.p8` private key** → path or inline PEM (`oauth.apple.private_key_path` preferred)
 
+### Apple checklist when Console shows `invalid_client`
+
+Ace Host start URL sends `client_id` = Services ID. Apple’s authorize page returns **`invalid_client`** when that identifier is missing or not a configured **Services ID** (not an App ID / bundle ID).
+
+Confirm in [Apple Developer → Identifiers](https://developer.apple.com/account/resources/identifiers/list):
+
+1. Type filter **Services IDs** — open the exact ID string used in config (copy/paste; watch typos like `lynxked` vs `lynxled`).
+2. **Sign In with Apple** is enabled on that Services ID → Configure:
+   - Domains: `www.typhooneight.com` (and apex if used)
+   - Return URL (exact):  
+     `https://www.typhooneight.com/lynx_led/api/auth/oauth/apple/callback`
+3. Click **Save** on the configure sheet **and** **Save** on the Services ID itself.
+4. Primary App ID (used by the Services ID) also has **Sign In with Apple** enabled.
+5. Key `QWT2MGVCQV` (or your Key ID) has **Sign In with Apple** and is linked to that same primary App ID / team `4GQ5ZNT242`.
+6. Wait a few minutes after saving; retry `/lynx_led/login` → Continue with Apple.
+
+JWT `client_secret` (Team ID + Key ID + `.p8`) is only used on **token exchange after** authorize succeeds. If Apple already shows `invalid_client` on the sign-in page, fix the Services ID / return URL first — the Ace Host `.p8` path is not the cause of that screen.
+
 ---
 
 ## What to put in `config.local.php`

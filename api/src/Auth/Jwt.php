@@ -30,7 +30,7 @@ final class Jwt
     public static function signEs256(array $header, array $payload, string $pemPrivateKey): string
     {
         $header['alg'] = 'ES256';
-        $header['typ'] = $header['typ'] ?? 'JWT';
+        // Do not force "typ": Apple client_secret JWTs document only alg + kid.
         $segments = self::base64UrlEncode((string) json_encode($header, JSON_UNESCAPED_SLASHES))
             . '.'
             . self::base64UrlEncode((string) json_encode($payload, JSON_UNESCAPED_SLASHES));
