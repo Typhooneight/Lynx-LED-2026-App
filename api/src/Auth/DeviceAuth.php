@@ -22,7 +22,19 @@ final class DeviceAuth
     /** URL-safe base64 (~43 chars) from 32 random bytes. */
     public static function mintToken(): string
     {
-        return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+        return self::mintSecret(32);
+    }
+
+    /** URL-safe base64 from N random bytes (claim=32, share invite=24). */
+    public static function mintSecret(int $bytes = 32): string
+    {
+        if ($bytes < 16) {
+            $bytes = 16;
+        }
+        if ($bytes > 64) {
+            $bytes = 64;
+        }
+        return rtrim(strtr(base64_encode(random_bytes($bytes)), '+/', '-_'), '=');
     }
 
     /**

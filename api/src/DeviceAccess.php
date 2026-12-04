@@ -23,9 +23,10 @@ final class DeviceAccess
             Response::error('invalid_device_id', 'device_id path must be a UUID', 400);
         }
 
+        SchemaPatch::ensureDeviceDisplayName();
         $pdo = Database::pdo();
         $stmt = $pdo->prepare(
-            'SELECT id, serial, status, owner_user_id, firmware_version, last_seen_at,
+            'SELECT id, serial, display_name, status, owner_user_id, firmware_version, last_seen_at,
                     claimed_at, created_at, updated_at, notes, hw_revision
              FROM devices WHERE id = :id LIMIT 1'
         );
@@ -65,5 +66,21 @@ final class DeviceAccess
             'device' => $device,
             'access' => $access,
         ];
+    }
+
+    /**
+     * Owner or administrator only (rename, create share invites).
+     *
+     * @return array{auth: array{user: array<string, mixed>, session_id: string, token: string}, device: array<string, mixed>, access: string}
+     */
+    public static function requireOwnerOrAdmin(string $deviceId, bool $allowMustChange = false): array
+    {
+        $ctx = self::requireControl($deviceId, $allowMustChange);
+        $role = (string) $ctx['auth']['user']['role'];
+        $isAdmin = $role === 'administrator';
+        if ($ctx['access'] !== 'owner' && !$isAdmin) {
+            Response::error('forbidden', 'Owner or administrator required', 403);
+        }
+        return $ctx;
     }
 }

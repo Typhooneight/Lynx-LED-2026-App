@@ -10,6 +10,7 @@ use Lynx\Database;
 use Lynx\DeviceAccess;
 use Lynx\Request;
 use Lynx\Response;
+use Lynx\SchemaPatch;
 use Lynx\Uuid;
 use PDO;
 
@@ -25,6 +26,7 @@ final class OwnerDeviceController
     public static function listMine(): void
     {
         self::ensureDb();
+        SchemaPatch::ensureDeviceDisplayName();
         $auth = AuthService::requireUser(null, false);
         $pdo = Database::pdo();
         $userId = (string) $auth['user']['id'];
@@ -33,7 +35,7 @@ final class OwnerDeviceController
 
         if ($isStaff) {
             $stmt = $pdo->prepare(
-                "SELECT d.id, d.serial, d.status, d.owner_user_id, d.firmware_version,
+                "SELECT d.id, d.serial, d.display_name, d.status, d.owner_user_id, d.firmware_version,
                         d.last_seen_at, d.notes, d.hw_revision,
                         s.master_level, s.power_on, s.active_preset, s.fade_ms, s.updated_at AS state_updated_at,
                         CASE
@@ -54,7 +56,7 @@ final class OwnerDeviceController
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } else {
             $stmt = $pdo->prepare(
-                "SELECT d.id, d.serial, d.status, d.owner_user_id, d.firmware_version,
+                "SELECT d.id, d.serial, d.display_name, d.status, d.owner_user_id, d.firmware_version,
                         d.last_seen_at, d.notes, d.hw_revision,
                         s.master_level, s.power_on, s.active_preset, s.fade_ms, s.updated_at AS state_updated_at,
                         CASE WHEN d.owner_user_id = :uid THEN 'owner' ELSE 'shared' END AS access
@@ -120,6 +122,7 @@ final class OwnerDeviceController
         Response::json([
             'device_id' => $deviceId,
             'serial' => $ctx['device']['serial'],
+            'display_name' => $ctx['device']['display_name'] ?? null,
             'status' => $ctx['device']['status'],
             'access' => $ctx['access'],
             'firmware_version' => $ctx['device']['firmware_version'],
@@ -392,12 +395,131 @@ final class OwnerDeviceController
         ]);
     }
 
+    /**
+     * PATCH /api/devices/{device_id}/channel-names
+     * Persist channel_names_json (16 labels) for Settings / Levels.
+     */
+    public static function setChannelNames(): void
+    {
+        self::ensureDb();
+        $deviceId = self::routeDeviceId();
+        $ctx = DeviceAccess::requireControl($deviceId);
+        $body = Request::jsonBody();
+
+        $names = $body['channel_names'] ?? null;
+        if (!is_array($names) || count($names) !== 16) {
+            Response::error('invalid_body', 'channel_names must be an array of 16 strings', 400);
+        }
+        $normalized = [];
+        foreach ($names as $i => $name) {
+            if ($name === null) {
+                $normalized[] = 'Ch ' . $i;
+                continue;
+            }
+            if (!is_string($name) && !is_numeric($name)) {
+                Response::error('invalid_body', "channel_names[{$i}] must be a string", 400);
+            }
+            $label = trim((string) $name);
+            if ($label === '') {
+                $label = 'Ch ' . $i;
+            }
+            if (strlen($label) > 64) {
+                Response::error('invalid_body', "channel_names[{$i}] must be 64 characters or fewer", 400);
+            }
+            $normalized[] = $label;
+        }
+
+        $pdo = Database::pdo();
+        $now = self::nowMs();
+        $upd = $pdo->prepare(
+            'INSERT INTO device_state
+                (device_id, master_level, power_on, active_preset, fade_ms,
+                 channels_json, channel_names_json, colour_groups_json, raw_state_json, updated_at)
+             VALUES
+                (:device_id, 100, 0, NULL, 1000,
+                 :channels_json, :channel_names_json, :colour_groups_json, NULL, :updated_at)
+             ON DUPLICATE KEY UPDATE
+                channel_names_json = VALUES(channel_names_json),
+                updated_at = VALUES(updated_at)'
+        );
+        $upd->execute([
+            ':device_id' => $deviceId,
+            ':channels_json' => json_encode(self::DEFAULT_CHANNELS, JSON_UNESCAPED_SLASHES),
+            ':channel_names_json' => json_encode($normalized, JSON_UNESCAPED_SLASHES),
+            ':colour_groups_json' => '[]',
+            ':updated_at' => $now,
+        ]);
+
+        Activity::log('device.channel_names_updated', $ctx['auth']['user']['id'], $deviceId, [
+            'count' => 16,
+        ]);
+
+        Response::json([
+            'ok' => true,
+            'device_id' => $deviceId,
+            'channel_names' => $normalized,
+            'updated_at' => $now,
+        ]);
+    }
+
+    /**
+     * PATCH /api/devices/{device_id}
+     * Owner rename (display_name). Does not change serial.
+     */
+    public static function patchDevice(): void
+    {
+        self::ensureDb();
+        SchemaPatch::ensureDeviceDisplayName();
+        $deviceId = self::routeDeviceId();
+        $ctx = DeviceAccess::requireOwnerOrAdmin($deviceId);
+        $body = Request::jsonBody();
+
+        if (!array_key_exists('display_name', $body)) {
+            Response::error('invalid_body', 'display_name is required', 400);
+        }
+
+        $name = $body['display_name'];
+        if ($name !== null && !is_string($name)) {
+            Response::error('invalid_body', 'display_name must be a string or null', 400);
+        }
+        $displayName = $name === null ? null : trim($name);
+        if ($displayName === '') {
+            $displayName = null;
+        }
+        if ($displayName !== null && strlen($displayName) > 128) {
+            Response::error('invalid_body', 'display_name must be 128 characters or fewer', 400);
+        }
+
+        $now = self::nowMs();
+        $pdo = Database::pdo();
+        $upd = $pdo->prepare(
+            'UPDATE devices SET display_name = :display_name, updated_at = :updated_at WHERE id = :id'
+        );
+        $upd->execute([
+            ':display_name' => $displayName,
+            ':updated_at' => $now,
+            ':id' => $deviceId,
+        ]);
+
+        Activity::log('device.renamed', $ctx['auth']['user']['id'], $deviceId, [
+            'display_name' => $displayName,
+        ]);
+
+        Response::json([
+            'ok' => true,
+            'device_id' => $deviceId,
+            'serial' => $ctx['device']['serial'],
+            'display_name' => $displayName,
+        ]);
+    }
+
     /** @param array<string, mixed> $row */
     private static function formatDeviceListRow(array $row): array
     {
         return [
             'id' => strtolower((string) $row['id']),
             'serial' => $row['serial'],
+            'display_name' => $row['display_name'] ?? null,
             'status' => $row['status'],
             'access' => $row['access'],
             'firmware_version' => $row['firmware_version'],

@@ -11,6 +11,7 @@ use Lynx\Database;
 use Lynx\DeviceAccess;
 use Lynx\Request;
 use Lynx\Response;
+use Lynx\SchemaPatch;
 use Lynx\Uuid;
 use PDO;
 
@@ -23,10 +24,52 @@ final class AdminDeviceController
     private const CLAIM_TTL_MS = 72 * 60 * 60 * 1000;
     private const SERIAL_RE = '/^[A-Z0-9][A-Z0-9\-]{5,31}$/';
 
+    /** GET /api/admin/devices — inventory stub (status / serial / owner) */
+    public static function inventory(): void
+    {
+        self::ensureDb();
+        SchemaPatch::ensureDeviceDisplayName();
+        AuthService::requireUser(['administrator', 'operator']);
+        $pdo = Database::pdo();
+
+        $stmt = $pdo->query(
+            "SELECT d.id, d.serial, d.display_name, d.status, d.owner_user_id, d.firmware_version,
+                    d.last_seen_at, d.claimed_at, d.created_at, d.hw_revision, d.notes,
+                    u.email AS owner_email, u.display_name AS owner_display_name
+             FROM devices d
+             LEFT JOIN users u ON u.id = d.owner_user_id
+             WHERE d.status <> 'retired'
+             ORDER BY d.created_at DESC
+             LIMIT 500"
+        );
+        $rows = $stmt !== false ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
+        $devices = [];
+        foreach ($rows as $row) {
+            $devices[] = [
+                'id' => strtolower((string) $row['id']),
+                'serial' => $row['serial'],
+                'display_name' => $row['display_name'],
+                'status' => $row['status'],
+                'owner_user_id' => $row['owner_user_id'],
+                'owner_email' => $row['owner_email'],
+                'owner_display_name' => $row['owner_display_name'],
+                'firmware_version' => $row['firmware_version'],
+                'last_seen_at' => $row['last_seen_at'] !== null ? (int) $row['last_seen_at'] : null,
+                'claimed_at' => $row['claimed_at'] !== null ? (int) $row['claimed_at'] : null,
+                'created_at' => (int) $row['created_at'],
+                'hw_revision' => $row['hw_revision'],
+                'notes' => $row['notes'],
+            ];
+        }
+
+        Response::json(['devices' => $devices]);
+    }
+
     /** POST /api/admin/devices/register — Administrator | Operator */
     public static function register(): void
     {
         self::ensureDb();
+        SchemaPatch::ensureDeviceDisplayName();
         $auth = AuthService::requireUser(['administrator', 'operator']);
         $body = Request::jsonBody();
 

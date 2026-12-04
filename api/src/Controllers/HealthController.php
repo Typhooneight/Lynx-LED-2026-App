@@ -24,7 +24,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.4.0-levels-presets',
+            'version' => '0.5.0-settings-claim-share',
             'app_base' => Config::get('app_base'),
             'db' => [
                 'name_set' => $dbName !== '',
@@ -48,7 +48,18 @@ final class HealthController
                 'presets' => 'GET /api/devices/{id}/presets',
                 'save_preset' => 'PUT /api/devices/{id}/presets/{slot}',
                 'fade' => 'PATCH /api/devices/{id}/fade',
+                'channel_names' => 'PATCH /api/devices/{id}/channel-names',
+                'rename' => 'PATCH /api/devices/{id}',
                 'commands' => 'POST /api/devices/{id}/commands',
+                'claim' => 'POST /api/devices/claim',
+                'share_create' => 'POST /api/devices/{id}/shares',
+                'share_accept' => 'POST /api/devices/{id}/shares/accept',
+                'share_list' => 'GET /api/devices/{id}/shares',
+                'share_revoke' => 'POST /api/devices/{id}/shares/revoke',
+            ],
+            'admin_api' => [
+                'inventory' => 'GET /api/admin/devices',
+                'register' => 'POST /api/admin/devices/register',
             ],
 
             'ts' => (int) round(microtime(true) * 1000),

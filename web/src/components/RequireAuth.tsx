@@ -24,7 +24,8 @@ export default function RequireAuth({ children, roles, staffOnly }: Props) {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    const from = `${location.pathname}${location.search}${location.hash}`
+    return <Navigate to="/login" replace state={{ from }} />
   }
 
   if (user.must_change_password && location.pathname !== '/change-password') {
