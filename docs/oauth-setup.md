@@ -23,8 +23,12 @@ Until credentials are present, providers stay **gated** (`enabled: false`, start
    - Name: `Lynx LED Ace Host`
    - **Authorized JavaScript origins:**
      - `https://www.typhooneight.com`
-   - **Authorized redirect URIs** (must match exactly):
+     - `https://typhooneight.com` (optional)
+   - **Authorized redirect URIs** — paste **exactly** (must match live `redirect_uri`; no trailing slash):
      - `https://www.typhooneight.com/lynx_led/api/auth/oauth/google/callback`
+     - Optional apex: `https://typhooneight.com/lynx_led/api/auth/oauth/google/callback`  
+     Live Ace Host currently sends the **www** URI only (`app_base` + `/api/auth/oauth/google/callback`).  
+     Common mismatches: omitting `/lynx_led`, registering the start path `/oauth/google`, `http://`, or a trailing `/`.
 4. Copy:
    - **Client ID** → `oauth.google.client_id`
    - **Client secret** → `oauth.google.client_secret`
