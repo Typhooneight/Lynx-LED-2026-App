@@ -634,6 +634,37 @@
   font-size: 0.8rem;
 }
 
+.inventory-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.inventory-qr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.55rem;
+  height: 1.55rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.inventory-qr-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.inventory-qr-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
 .ota-current {
   border-top: 1px solid var(--line);
   padding-top: 1rem;
@@ -692,6 +723,93 @@
 .ota-doc-hint {
   margin-top: 1.5rem;
   font-size: 0.85rem;
+}
+
+.flash-unsupported {
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  padding: 1rem;
+  margin-bottom: 1.25rem;
+  background: rgba(120, 30, 30, 0.12);
+}
+
+.flash-defaults {
+  margin: 0 0 1.25rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.flash-warning {
+  margin: 0 0 1rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+}
+
+.flash-panel,
+.flash-next {
+  border-top: 1px solid var(--line);
+  padding-top: 1.25rem;
+  margin-bottom: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.flash-source-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.flash-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.flash-field select,
+.flash-field input[type='file'] {
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  border-radius: 6px;
+  padding: 0.65rem 0.75rem;
+}
+
+.flash-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.flash-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.flash-progress progress {
+  width: 100%;
+  height: 0.65rem;
+  accent-color: var(--accent);
+}
+
+.flash-log {
+  margin: 0;
+  max-height: 10rem;
+  overflow: auto;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  white-space: pre-wrap;
 }
 
 .install-prompt {

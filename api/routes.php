@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 use Lynx\Controllers\AdminDeviceController;
+use Lynx\Controllers\AdminFirmwareController;
 use Lynx\Controllers\AdminOtaController;
 use Lynx\Controllers\AuthController;
 use Lynx\Controllers\ClaimShareController;
@@ -59,6 +60,7 @@ $router->post('/devices/{device_id}/commands', [AdminDeviceController::class, 'e
 // Admin / operator
 $router->get('/admin/devices', [AdminDeviceController::class, 'inventory']);
 $router->post('/admin/devices/register', [AdminDeviceController::class, 'register']);
+$router->post('/admin/devices/{device_id}/reissue-claim', [AdminDeviceController::class, 'reissueClaim']);
 $router->post('/admin/devices/{device_id}/issue-token', [AdminDeviceController::class, 'issueToken']);
 $router->post('/admin/devices/{device_id}/commands', [AdminDeviceController::class, 'enqueueCommand']);
 
@@ -67,3 +69,7 @@ $router->get('/admin/ota/targets', [AdminOtaController::class, 'listTargets']);
 $router->post('/admin/ota/targets', [AdminOtaController::class, 'setTarget']);
 $router->post('/admin/ota/targets/{target_id}/nudge', [AdminOtaController::class, 'nudgeTarget']);
 $router->post('/admin/ota/targets/{target_id}/deactivate', [AdminOtaController::class, 'deactivateTarget']);
+
+// USB Web Serial flash — list / proxy GitHub Release .bin (staff workstation)
+$router->get('/admin/firmware/releases', [AdminFirmwareController::class, 'listReleases']);
+$router->get('/admin/firmware/releases/{tag}/bin', [AdminFirmwareController::class, 'downloadBin']);

@@ -24,7 +24,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.8.0-oauth',
+            'version' => '0.9.0-usb-flash',
             'app_base' => Config::get('app_base'),
             'db' => [
                 'name_set' => $dbName !== '',
@@ -62,9 +62,12 @@ final class HealthController
             'admin_api' => [
                 'inventory' => 'GET /api/admin/devices',
                 'register' => 'POST /api/admin/devices/register',
+                'reissue_claim' => 'POST /api/admin/devices/{id}/reissue-claim',
                 'ota_targets' => 'GET|POST /api/admin/ota/targets',
                 'ota_nudge' => 'POST /api/admin/ota/targets/{id}/nudge',
                 'ota_deactivate' => 'POST /api/admin/ota/targets/{id}/deactivate',
+                'firmware_releases' => 'GET /api/admin/firmware/releases',
+                'firmware_bin' => 'GET /api/admin/firmware/releases/{tag}/bin',
             ],
 
             'ts' => (int) round(microtime(true) * 1000),
