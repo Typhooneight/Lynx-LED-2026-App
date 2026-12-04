@@ -40,6 +40,7 @@ export default function AdminFlash() {
   const [flashDefaults, setFlashDefaults] = useState<FirmwareFlashDefaults | null>(null)
   const [repo, setRepo] = useState('')
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [releaseWarning, setReleaseWarning] = useState<string | null>(null)
   const [source, setSource] = useState<SourceMode>('release')
   const [selectedTag, setSelectedTag] = useState('')
   const [localFile, setLocalFile] = useState<File | null>(null)
@@ -75,13 +76,21 @@ export default function AdminFlash() {
       if (cancelled) return
       if (res.error) {
         setLoadError(res.message ?? res.error)
+        setReleaseWarning(null)
+        setSource('local')
         return
       }
+      setLoadError(null)
       setRepo(res.repo)
       setFlashDefaults(res.flash_defaults)
       setReleases(res.releases)
+      setReleaseWarning(res.warning ?? null)
       if (res.releases.length > 0) {
         setSelectedTag(res.releases[0].tag)
+        setSource('release')
+      } else {
+        // Private repo / no published assets — default to local .bin so flash still works.
+        setSource('local')
       }
     })
     return () => {
@@ -231,6 +240,7 @@ export default function AdminFlash() {
       {loadError ? (
         <p className="form-error">Could not list releases: {loadError}</p>
       ) : null}
+      {releaseWarning ? <p className="muted-note flash-warning">{releaseWarning}</p> : null}
 
       {flashDefaults ? (
         <div className="flash-defaults muted-note">

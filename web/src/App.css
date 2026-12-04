@@ -708,6 +708,14 @@
   line-height: 1.45;
 }
 
+.flash-warning {
+  margin: 0 0 1rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+}
+
 .flash-panel,
 .flash-next {
   border-top: 1px solid var(--line);

@@ -24,19 +24,32 @@ final class AdminFirmwareController
     {
         AuthService::requireUser(['administrator', 'operator']);
         [$owner, $repo] = self::repo();
+        $hasToken = self::githubToken() !== null;
 
         $url = sprintf(
             'https://api.github.com/repos/%s/%s/releases?per_page=20',
             rawurlencode($owner),
             rawurlencode($repo)
         );
-        $payload = self::httpGetJson($url);
-        if ($payload === null) {
-            Response::error('github_unavailable', 'Could not list GitHub Releases', 502);
+        $fetched = self::httpGetJsonList($url);
+        // Soft-degrade: private repo / no releases / outbound failure must not block local .bin flash.
+        if ($fetched['list'] === null) {
+            $hint = $hasToken
+                ? 'GitHub API request failed (check token scopes / network). Use a local .bin until releases are reachable.'
+                : 'Firmware repo looks private or unreachable without a server-held token. '
+                    . 'Set firmware.github_token in config.local.php (contents:read), or flash a local .bin.';
+            Response::json([
+                'repo' => $owner . '/' . $repo,
+                'flash_defaults' => self::flashDefaults(),
+                'releases' => [],
+                'github_authenticated' => $hasToken,
+                'warning' => $hint,
+                'github_status' => $fetched['status'],
+            ]);
         }
 
         $releases = [];
-        foreach ($payload as $row) {
+        foreach ($fetched['list'] as $row) {
             if (!is_array($row)) {
                 continue;
             }
@@ -90,11 +103,17 @@ final class AdminFirmwareController
             ];
         }
 
-        Response::json([
+        $out = [
             'repo' => $owner . '/' . $repo,
             'flash_defaults' => self::flashDefaults(),
             'releases' => $releases,
-        ]);
+            'github_authenticated' => $hasToken,
+        ];
+        if ($releases === []) {
+            $out['warning'] = 'No GitHub Release assets matching lynx-led-esp8266-*.bin yet. '
+                . 'Publish a release, or flash a local PlatformIO .bin.';
+        }
+        Response::json($out);
     }
 
     /**
@@ -167,6 +186,31 @@ final class AdminFirmwareController
         return [$owner, $repo];
     }
 
+    private static function githubToken(): ?string
+    {
+        $token = trim((string) Config::get('firmware.github_token', ''));
+        if ($token === '') {
+            $env = getenv('LYNX_FIRMWARE_GITHUB_TOKEN');
+            $token = is_string($env) ? trim($env) : '';
+        }
+        return $token !== '' ? $token : null;
+    }
+
+    /** @return list<string> */
+    private static function githubHeaders(bool $forBinary = false): array
+    {
+        $headers = [
+            $forBinary ? 'Accept: application/octet-stream' : 'Accept: application/vnd.github+json',
+            'User-Agent: LynxLED-AceHost/1.0',
+            'X-GitHub-Api-Version: 2022-11-28',
+        ];
+        $token = self::githubToken();
+        if ($token !== null) {
+            $headers[] = 'Authorization: Bearer ' . $token;
+        }
+        return $headers;
+    }
+
     /** @return array<string, mixed> */
     private static function flashDefaults(): array
     {
@@ -185,39 +229,48 @@ final class AdminFirmwareController
         ];
     }
 
-    /** @return list<mixed>|null */
-    private static function httpGetJson(string $url): ?array
+    /**
+     * @return array{list: list<mixed>|null, status: int|null}
+     */
+    private static function httpGetJsonList(string $url): array
     {
-        $raw = self::httpGetRaw($url);
-        if ($raw === null) {
-            return null;
+        $res = self::httpGetRaw($url);
+        if ($res['body'] === null) {
+            return ['list' => null, 'status' => $res['status']];
         }
-        $arr = json_decode($raw, true);
-        return is_array($arr) && array_is_list($arr) ? $arr : null;
+        $arr = json_decode($res['body'], true);
+        if (!is_array($arr) || !array_is_list($arr)) {
+            return ['list' => null, 'status' => $res['status']];
+        }
+        return ['list' => $arr, 'status' => $res['status']];
     }
 
     /** @return array<string, mixed>|null */
     private static function httpGetJsonObject(string $url): ?array
     {
-        $raw = self::httpGetRaw($url);
-        if ($raw === null) {
+        $res = self::httpGetRaw($url);
+        if ($res['body'] === null) {
             return null;
         }
-        $decoded = json_decode($raw, true);
+        $decoded = json_decode($res['body'], true);
         if (!is_array($decoded) || array_is_list($decoded)) {
             return null;
         }
         return $decoded;
     }
 
-    private static function httpGetRaw(string $url): ?string
+    /** @return array{body: ?string, status: ?int} */
+    private static function httpGetRaw(string $url): array
     {
+        $headers = self::githubHeaders(false);
+
         if (!function_exists('curl_init')) {
             $ctx = stream_context_create([
                 'http' => [
                     'method' => 'GET',
                     'timeout' => 20,
-                    'header' => "Accept: application/vnd.github+json\r\nUser-Agent: LynxLED-AceHost/1.0\r\n",
+                    'header' => implode("\r\n", $headers) . "\r\n",
+                    'ignore_errors' => true,
                 ],
                 'ssl' => [
                     'verify_peer' => true,
@@ -225,12 +278,23 @@ final class AdminFirmwareController
                 ],
             ]);
             $raw = @file_get_contents($url, false, $ctx);
-            return ($raw === false || $raw === '') ? null : $raw;
+            $status = null;
+            if (isset($http_response_header) && is_array($http_response_header)) {
+                foreach ($http_response_header as $line) {
+                    if (preg_match('/^HTTP\/\S+\s+(\d+)/', $line, $m)) {
+                        $status = (int) $m[1];
+                    }
+                }
+            }
+            if ($raw === false || $status === null || $status < 200 || $status >= 300) {
+                return ['body' => null, 'status' => $status];
+            }
+            return ['body' => (string) $raw, 'status' => $status];
         }
 
         $ch = curl_init($url);
         if ($ch === false) {
-            return null;
+            return ['body' => null, 'status' => null];
         }
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
@@ -239,18 +303,15 @@ final class AdminFirmwareController
             CURLOPT_TIMEOUT => 25,
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_HTTPHEADER => [
-                'Accept: application/vnd.github+json',
-                'User-Agent: LynxLED-AceHost/1.0',
-            ],
+            CURLOPT_HTTPHEADER => $headers,
         ]);
         $raw = curl_exec($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
         if ($raw === false || $code < 200 || $code >= 300) {
-            return null;
+            return ['body' => null, 'status' => $code > 0 ? $code : null];
         }
-        return (string) $raw;
+        return ['body' => (string) $raw, 'status' => $code];
     }
 
     private static function streamBinary(string $url, string $filename): never
@@ -274,16 +335,9 @@ final class AdminFirmwareController
             CURLOPT_TIMEOUT => 120,
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_HTTPHEADER => [
-                'Accept: application/octet-stream',
-                'User-Agent: LynxLED-AceHost/1.0',
-            ],
+            CURLOPT_HTTPHEADER => self::githubHeaders(true),
             CURLOPT_HEADERFUNCTION => static function ($ch, string $header) use (&$started, $filename): int {
-                $len = strlen($header);
-                if (!$started && stripos($header, 'HTTP/') === 0) {
-                    // Wait for final status after redirects via WRITEFUNCTION / after exec.
-                }
-                return $len;
+                return strlen($header);
             },
             CURLOPT_WRITEFUNCTION => static function ($ch, string $chunk) use (&$bytes, &$started, &$fail, $filename): int {
                 if ($fail) {

@@ -579,6 +579,9 @@ export async function listFirmwareReleases(): Promise<{
   repo: string
   flash_defaults: FirmwareFlashDefaults | null
   releases: FirmwareRelease[]
+  warning?: string | null
+  github_authenticated?: boolean
+  github_status?: number | null
   error?: string
   message?: string
 }> {
@@ -587,6 +590,9 @@ export async function listFirmwareReleases(): Promise<{
     repo: string
     flash_defaults: FirmwareFlashDefaults
     releases: FirmwareRelease[]
+    warning?: string
+    github_authenticated?: boolean
+    github_status?: number | null
   }>(res)
   if (!res.ok) {
     return {
@@ -601,6 +607,9 @@ export async function listFirmwareReleases(): Promise<{
     repo: body.repo ?? '',
     flash_defaults: body.flash_defaults ?? null,
     releases: body.releases ?? [],
+    warning: body.warning ?? null,
+    github_authenticated: body.github_authenticated === true,
+    github_status: body.github_status ?? null,
   }
 }
 

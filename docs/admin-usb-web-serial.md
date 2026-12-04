@@ -48,6 +48,15 @@ Cheap CH340 clones sometimes need this every time.
 1. **GitHub Release `.bin`** — same assets as OTA (`lynx-led-esp8266-vX.Y.Z.bin`). Listed via `GET /api/admin/firmware/releases` and downloaded through `GET /api/admin/firmware/releases/{tag}/bin` (staff session; avoids browser CORS).
 2. **Local `.bin`** — pick a file built with PlatformIO (`pio run -e nodemcuv2`).
 
+### Private firmware repo
+
+`Typhooneight/Lynx-LED-2026-Firmware` is **private**. Ace Host cannot list Releases anonymously (GitHub returns 404). Options:
+
+1. Set **`firmware.github_token`** in `config.local.php` (fine-grained PAT with **Contents: Read** on that repo only). Never commit the token; never put it on the device.
+2. Or flash a **local `.bin`** — the Admin flash page soft-degrades when listing fails / no assets exist (warning note, not a hard error).
+
+Device OTA still expects an HTTPS URL the ESP8266 can fetch; private Release assets need a separate OTA strategy (public release assets, or server-mediated proxy) — see [`ota-github-releases.md`](ota-github-releases.md).
+
 See also [`ota-github-releases.md`](ota-github-releases.md).
 
 ---
@@ -76,4 +85,10 @@ USB flash does **not** replace provisioning. Use existing flows:
 | GET | `/lynx_led/api/admin/firmware/releases` | List releases with `.bin` (+ flash defaults) |
 | GET | `/lynx_led/api/admin/firmware/releases/{tag}/bin` | Proxy-stream the Release `.bin` |
 
-Optional config (`config.example.php`): `firmware.github_owner` / `firmware.github_repo`.
+Optional config (`config.example.php` / `config.local.php`):
+
+| Key | Purpose |
+|-----|---------|
+| `firmware.github_owner` | Default `Typhooneight` |
+| `firmware.github_repo` | Default `Lynx-LED-2026-Firmware` |
+| `firmware.github_token` | Optional PAT for private-repo list/proxy (staff server only) |

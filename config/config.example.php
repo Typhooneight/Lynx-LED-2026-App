@@ -77,8 +77,12 @@ return [
     'device_cmd_wait_ms_max' => 25_000,
 
     // Companion firmware GitHub Releases (USB flash + OTA asset listing).
+    // Repo is currently private — set github_token (fine-grained PAT, contents:read)
+    // in config.local.php so Ace Host can list/proxy Release .bin assets. Never put
+    // a token on the device. Without a token, Admin → USB flash still works via local .bin.
     'firmware' => [
         'github_owner' => getenv('LYNX_FIRMWARE_GITHUB_OWNER') ?: 'Typhooneight',
         'github_repo' => getenv('LYNX_FIRMWARE_GITHUB_REPO') ?: 'Lynx-LED-2026-Firmware',
+        'github_token' => getenv('LYNX_FIRMWARE_GITHUB_TOKEN') ?: '',
     ],
 ];
