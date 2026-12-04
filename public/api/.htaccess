@@ -1,0 +1,14 @@
+# Route all /lynx_led/api/* requests to the PHP front controller.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^ index.php [L,QSA]
+</IfModule>
+
+# Deny directory listings
+Options -Indexes
+
+# Never expose PHP source snippets as downloads
+<FilesMatch "\.(env|sql|md)$">
+  Require all denied
+</FilesMatch>

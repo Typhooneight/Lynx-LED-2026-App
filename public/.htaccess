@@ -1,0 +1,25 @@
+# Lynx LED — Ace Host / Apache under /lynx_led
+# SPA fallback for client routes; API stays under /api/
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /lynx_led/
+
+  # Pass existing files and directories through (assets, api/)
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # API front controller (also handled by public/api/.htaccess)
+  RewriteRule ^api(?:/.*)?$ api/index.php [L,QSA]
+
+  # SPA client-side routes → index.html
+  RewriteRule ^ index.html [L]
+</IfModule>
+
+Options -Indexes
+
+# Block local config if mistakenly placed under the web root
+<FilesMatch "(^\.env|config\.local\.php)$">
+  Require all denied
+</FilesMatch>
