@@ -6,6 +6,7 @@ namespace Lynx\Controllers;
 use Lynx\Activity;
 use Lynx\Auth\AuthService;
 use Lynx\Auth\DeviceAuth;
+use Lynx\ColourGroups;
 use Lynx\Database;
 use Lynx\DeviceAccess;
 use Lynx\Request;
@@ -460,6 +461,165 @@ final class OwnerDeviceController
             'channel_names' => $normalized,
             'updated_at' => $now,
         ]);
+    }
+
+    /**
+     * PUT /api/devices/{device_id}/colour-groups
+     * Replace RGB/RGBW group definitions (Settings). Does not enqueue cycle cmds
+     * unless a group's mode is cycle (then enqueues set_colour_cycle per cycling group).
+     */
+    public static function putColourGroups(): void
+    {
+        self::ensureDb();
+        $deviceId = self::routeDeviceId();
+        $ctx = DeviceAccess::requireControl($deviceId);
+        $body = Request::jsonBody();
+
+        $rawGroups = $body['colour_groups'] ?? $body['groups'] ?? null;
+        // Allow keeping previously saved palette while configuring static groups in Settings.
+        $groups = ColourGroups::normalizeList($rawGroups, true);
+
+        $pdo = Database::pdo();
+        $now = self::nowMs();
+        ColourGroups::saveForDevice($pdo, $deviceId, $groups, $now);
+
+        $commands = [];
+        if (!in_array((string) $ctx['device']['status'], ['revoked', 'retired', 'pre_provisioned'], true)) {
+            foreach ($groups as $g) {
+                $cmdId = Uuid::v4();
+                $payload = [
+                    'group_id' => $g['id'],
+                    'kind' => $g['kind'],
+                    'channels' => $g['channels'],
+                    'mode' => $g['mode'],
+                ];
+                if ($g['mode'] === 'cycle') {
+                    $payload['period_ms'] = $g['period_ms'];
+                    $payload['palette'] = $g['palette'];
+                }
+                $payloadJson = json_encode([
+                    'op' => 'set_colour_cycle',
+                    'payload' => $payload,
+                ], JSON_UNESCAPED_SLASHES);
+                $ins = $pdo->prepare(
+                    'INSERT INTO device_command_queue
+                        (id, device_id, payload_json, created_at, expires_at, delivered_at, acked_at)
+                     VALUES
+                        (:id, :device_id, :payload_json, :created_at, :expires_at, NULL, NULL)'
+                );
+                $ins->execute([
+                    ':id' => $cmdId,
+                    ':device_id' => $deviceId,
+                    ':payload_json' => $payloadJson,
+                    ':created_at' => $now,
+                    ':expires_at' => $now + 60_000,
+                ]);
+                $commands[] = [
+                    'id' => $cmdId,
+                    'op' => 'set_colour_cycle',
+                    'group_id' => $g['id'],
+                    'mode' => $g['mode'],
+                ];
+            }
+        }
+
+        Activity::log('device.colour_groups_updated', $ctx['auth']['user']['id'], $deviceId, [
+            'count' => count($groups),
+            'commands' => count($commands),
+        ]);
+
+        Response::json([
+            'ok' => true,
+            'device_id' => $deviceId,
+            'colour_groups' => $groups,
+            'updated_at' => $now,
+            'commands' => $commands,
+        ]);
+    }
+
+    /**
+     * POST /api/devices/{device_id}/colour-cycle
+     * Start/stop cycle on one group: persist colour_groups_json + enqueue set_colour_cycle.
+     * Body: { group_id, mode: static|cycle, period_ms?, palette? }
+     */
+    public static function setColourCycle(): void
+    {
+        self::ensureDb();
+        $deviceId = self::routeDeviceId();
+        $ctx = DeviceAccess::requireControl($deviceId);
+
+        if (in_array((string) $ctx['device']['status'], ['revoked', 'retired', 'pre_provisioned'], true)) {
+            Response::error(
+                'conflict',
+                'Device cannot accept commands in status ' . $ctx['device']['status'],
+                409
+            );
+        }
+
+        $body = Request::jsonBody();
+        $pdo = Database::pdo();
+        $existing = ColourGroups::loadForDevice($pdo, $deviceId);
+        $groups = ColourGroups::applyCyclePayload($existing, $body);
+        $now = self::nowMs();
+        ColourGroups::saveForDevice($pdo, $deviceId, $groups, $now);
+
+        $target = null;
+        foreach ($groups as $g) {
+            if ((string) $g['id'] === trim((string) ($body['group_id'] ?? ''))) {
+                $target = $g;
+                break;
+            }
+        }
+
+        $payload = [
+            'group_id' => $target['id'],
+            'kind' => $target['kind'],
+            'channels' => $target['channels'],
+            'mode' => $target['mode'],
+        ];
+        if ($target['mode'] === 'cycle') {
+            $payload['period_ms'] = $target['period_ms'];
+            $payload['palette'] = $target['palette'];
+        }
+
+        $cmdId = Uuid::v4();
+        $payloadJson = json_encode([
+            'op' => 'set_colour_cycle',
+            'payload' => $payload,
+        ], JSON_UNESCAPED_SLASHES);
+        $ins = $pdo->prepare(
+            'INSERT INTO device_command_queue
+                (id, device_id, payload_json, created_at, expires_at, delivered_at, acked_at)
+             VALUES
+                (:id, :device_id, :payload_json, :created_at, :expires_at, NULL, NULL)'
+        );
+        $ins->execute([
+            ':id' => $cmdId,
+            ':device_id' => $deviceId,
+            ':payload_json' => $payloadJson,
+            ':created_at' => $now,
+            ':expires_at' => $now + 60_000,
+        ]);
+
+        Activity::log('device.cmd_enqueued', $ctx['auth']['user']['id'], $deviceId, [
+            'cmd_id' => $cmdId,
+            'op' => 'set_colour_cycle',
+            'group_id' => $payload['group_id'],
+            'mode' => $payload['mode'],
+        ]);
+
+        Response::json([
+            'ok' => true,
+            'device_id' => $deviceId,
+            'colour_groups' => $groups,
+            'command' => [
+                'id' => $cmdId,
+                'device_id' => $deviceId,
+                'op' => 'set_colour_cycle',
+                'created_at' => $now,
+                'expires_at' => $now + 60_000,
+            ],
+        ], 201);
     }
 
     /**

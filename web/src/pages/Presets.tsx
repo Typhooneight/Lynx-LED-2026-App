@@ -101,7 +101,7 @@ export default function Presets() {
       <h1>Presets</h1>
       <p className="lede">
         OFF plus twelve named presets. Recall enqueues <code>recall_preset</code> (or{' '}
-        <code>set_power</code> for OFF).
+        <code>set_power</code> for OFF) and stops any running colour cycle.
       </p>
 
       <DevicePicker onChange={setDevice} />

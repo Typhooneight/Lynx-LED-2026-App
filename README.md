@@ -147,8 +147,10 @@ Auth on every device route: `Authorization: Bearer <device_token>` (or `X-Device
 | PUT | `/lynx_led/api/devices/{device_id}/presets/{slot}` | Save named preset snapshot |
 | PATCH | `/lynx_led/api/devices/{device_id}/fade` | Persist fade + enqueue `set_fade` |
 | PATCH | `/lynx_led/api/devices/{device_id}/channel-names` | Persist 16 channel labels |
+| PUT | `/lynx_led/api/devices/{device_id}/colour-groups` | Define RGB/RGBW groups (+ optional cycle); persists `colour_groups_json` |
+| POST | `/lynx_led/api/devices/{device_id}/colour-cycle` | Start/stop cycle on one group → enqueue `set_colour_cycle` |
 | PATCH | `/lynx_led/api/devices/{device_id}` | Owner rename (`display_name`) |
-| POST | `/lynx_led/api/devices/{device_id}/commands` | Owner / share / staff — enqueue `op` + `payload` |
+| POST | `/lynx_led/api/devices/{device_id}/commands` | Owner / share / staff — enqueue `op` + `payload` (`recall_preset` stops cycles) |
 | POST | `/lynx_led/api/devices/claim` | Claim via QR params / JSON (`device_id` + `claim_secret`) |
 | POST | `/lynx_led/api/devices/{device_id}/shares` | Owner create share invite (secret once) |
 | GET | `/lynx_led/api/devices/{device_id}/shares` | List invites + shares |

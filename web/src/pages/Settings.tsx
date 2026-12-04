@@ -3,13 +3,18 @@ import { Link } from 'react-router-dom'
 import {
   createShareInvite,
   defaultChannelNames,
+  defaultPalette,
   deviceLabel,
+  emptyColourGroup,
   getDeviceState,
   listShares,
+  putColourGroups,
   renameDevice,
   revokeShare,
   setChannelNames,
   setFade,
+  type ColourGroup,
+  type ColourGroupKind,
   type DeviceShare,
   type DeviceSummary,
   type ShareInvite,
@@ -21,6 +26,7 @@ export default function Settings() {
   const [displayName, setDisplayName] = useState('')
   const [fadeMs, setFadeMs] = useState(1000)
   const [names, setNames] = useState<string[]>(defaultChannelNames())
+  const [groups, setGroups] = useState<ColourGroup[]>([])
   const [invites, setInvites] = useState<ShareInvite[]>([])
   const [shares, setShares] = useState<DeviceShare[]>([])
   const [inviteUrl, setInviteUrl] = useState<string | null>(null)
@@ -44,6 +50,18 @@ export default function Settings() {
       } else {
         setNames(defaultChannelNames())
       }
+      setGroups(
+        Array.isArray(stateRes.state.colour_groups)
+          ? stateRes.state.colour_groups.map((g) => ({
+              ...g,
+              palette: g.palette ?? defaultPalette(g.kind),
+              period_ms: g.period_ms ?? 3000,
+              mode: 'static',
+            }))
+          : [],
+      )
+    } else {
+      setGroups([])
     }
     if (d.access === 'owner' || d.access === 'staff') {
       const shareRes = await listShares(d.id)
@@ -115,6 +133,65 @@ export default function Settings() {
     }
   }
 
+  function updateGroup(index: number, patch: Partial<ColourGroup>) {
+    setGroups((prev) => {
+      const next = [...prev]
+      const cur = { ...next[index], ...patch }
+      if (patch.kind && patch.kind !== prev[index].kind) {
+        const len = patch.kind === 'rgb' ? 3 : 4
+        const channels = [...(cur.channels ?? [])].slice(0, len)
+        while (channels.length < len) channels.push(channels.length)
+        cur.channels = channels
+        cur.palette = defaultPalette(patch.kind)
+      }
+      next[index] = cur
+      return next
+    })
+  }
+
+  function setGroupChannel(index: number, chIndex: number, value: number) {
+    setGroups((prev) => {
+      const next = [...prev]
+      const channels = [...next[index].channels]
+      channels[chIndex] = Math.max(0, Math.min(15, Math.round(value)))
+      next[index] = { ...next[index], channels }
+      return next
+    })
+  }
+
+  async function saveGroups() {
+    if (!device) return
+    setBusy(true)
+    setError(null)
+    try {
+      const payload: ColourGroup[] = groups.map((g) => ({
+        id: g.id.trim() || 'g1',
+        kind: g.kind,
+        channels: g.channels,
+        mode: 'static',
+        period_ms: null,
+        palette: g.palette && g.palette.length > 0 ? g.palette : defaultPalette(g.kind),
+      }))
+      const res = await putColourGroups(device.id, payload)
+      if (res.error) {
+        setError(res.message ?? res.error)
+        return
+      }
+      if (res.colour_groups) {
+        setGroups(
+          res.colour_groups.map((g) => ({
+            ...g,
+            palette: g.palette ?? defaultPalette(g.kind),
+            period_ms: g.period_ms ?? 3000,
+          })),
+        )
+      }
+      setStatus(`Saved ${res.colour_groups?.length ?? payload.length} colour group(s)`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function onCreateInvite() {
     if (!device || !isOwner) return
     setBusy(true)
@@ -167,7 +244,8 @@ export default function Settings() {
     <section className="page">
       <h1>Settings</h1>
       <p className="lede">
-        Name outputs, set fade defaults, rename devices you own, and create share invites.
+        Name outputs, set fade defaults, define RGB/RGBW colour groups for cycle effects, rename
+        devices you own, and create share invites.
       </p>
 
       <DevicePicker onChange={setDevice} />
@@ -256,6 +334,113 @@ export default function Settings() {
             >
               Save channel names
             </button>
+          </div>
+
+          <div className="settings-block">
+            <h2 className="subhead">Colour groups (RGB / RGBW)</h2>
+            <p className="muted-note">
+              Map channel indexes into groups. Levels can then start a cycle (period + palette).
+              Saving here stores static group defs; start/stop cycle from Levels.
+            </p>
+            {groups.length === 0 ? (
+              <p className="muted-note">No groups configured.</p>
+            ) : (
+              <div className="group-editor-list">
+                {groups.map((g, gi) => (
+                  <div key={`${g.id}-${gi}`} className="group-editor">
+                    <div className="fade-row">
+                      <label className="inline-field">
+                        Id
+                        <input
+                          type="text"
+                          maxLength={64}
+                          value={g.id}
+                          onChange={(e) => updateGroup(gi, { id: e.target.value })}
+                        />
+                      </label>
+                      <label className="inline-field">
+                        Kind
+                        <select
+                          value={g.kind}
+                          onChange={(e) =>
+                            updateGroup(gi, { kind: e.target.value as ColourGroupKind })
+                          }
+                        >
+                          <option value="rgb">RGB</option>
+                          <option value="rgbw">RGBW</option>
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        disabled={busy}
+                        onClick={() => setGroups((prev) => prev.filter((_, i) => i !== gi))}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                    <div className="fade-row">
+                      {g.channels.map((ch, ci) => (
+                        <label key={ci} className="inline-field">
+                          {g.kind === 'rgbw'
+                            ? ['R', 'G', 'B', 'W'][ci]
+                            : ['R', 'G', 'B'][ci]}{' '}
+                          ch#
+                          <input
+                            className="num-sm"
+                            type="number"
+                            min={0}
+                            max={15}
+                            value={ch}
+                            onChange={(e) => setGroupChannel(gi, ci, Number(e.target.value))}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <p className="muted-note">
+                      Default palette: {g.palette?.length ?? 0} colours (used when Levels starts
+                      cycle).
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="fade-row">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={busy || groups.length >= 8}
+                onClick={() =>
+                  setGroups((prev) => [
+                    ...prev,
+                    emptyColourGroup(`g${prev.length + 1}`, 'rgb'),
+                  ])
+                }
+              >
+                Add RGB group
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={busy || groups.length >= 8}
+                onClick={() =>
+                  setGroups((prev) => [
+                    ...prev,
+                    emptyColourGroup(`g${prev.length + 1}`, 'rgbw'),
+                  ])
+                }
+              >
+                Add RGBW group
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={busy}
+                onClick={() => void saveGroups()}
+              >
+                Save colour groups
+              </button>
+            </div>
           </div>
 
           {isOwner ? (

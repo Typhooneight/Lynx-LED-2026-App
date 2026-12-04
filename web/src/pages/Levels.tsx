@@ -2,10 +2,13 @@ import { useEffect, useState } from 'react'
 import {
   clampChannel,
   clampMaster,
+  defaultPalette,
   emptyChannels,
   enqueueCommand,
   getDeviceState,
   savePreset,
+  setColourCycle,
+  type ColourGroup,
   type DeviceState,
   type DeviceSummary,
 } from '../api/devices'
@@ -18,6 +21,8 @@ export default function Levels() {
   const [powerOn, setPowerOn] = useState(false)
   const [fadeMs, setFadeMs] = useState(1000)
   const [activePreset, setActivePreset] = useState<number | null>(null)
+  const [colourGroups, setColourGroups] = useState<ColourGroup[]>([])
+  const [cyclePeriod, setCyclePeriod] = useState<Record<string, number>>({})
   const [status, setStatus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [saveSlot, setSaveSlot] = useState(1)
@@ -63,6 +68,63 @@ export default function Levels() {
     setPowerOn(Boolean(state.power_on))
     setFadeMs(Math.max(0, state.fade_ms ?? 1000))
     setActivePreset(state.active_preset)
+    const groups = Array.isArray(state.colour_groups)
+      ? (state.colour_groups as ColourGroup[])
+      : []
+    setColourGroups(groups)
+    setCyclePeriod((prev) => {
+      const next = { ...prev }
+      for (const g of groups) {
+        if (next[g.id] == null) {
+          next[g.id] = g.period_ms && g.period_ms > 0 ? g.period_ms : 3000
+        } else if (g.mode === 'cycle' && g.period_ms) {
+          next[g.id] = g.period_ms
+        }
+      }
+      return next
+    })
+  }
+
+  async function startCycle(group: ColourGroup) {
+    if (!device) return
+    const period = Math.max(100, cyclePeriod[group.id] ?? group.period_ms ?? 3000)
+    const palette =
+      Array.isArray(group.palette) && group.palette.length > 0
+        ? group.palette
+        : defaultPalette(group.kind)
+    setBusy(true)
+    setStatus(null)
+    const res = await setColourCycle(device.id, {
+      group_id: group.id,
+      mode: 'cycle',
+      period_ms: period,
+      palette,
+    })
+    setBusy(false)
+    if (res.error) {
+      setStatus(res.message ?? res.error)
+      return
+    }
+    if (res.colour_groups) setColourGroups(res.colour_groups)
+    setActivePreset(null)
+    setStatus(`Queued cycle on ${group.id} (${period} ms)`)
+  }
+
+  async function stopCycle(group: ColourGroup) {
+    if (!device) return
+    setBusy(true)
+    setStatus(null)
+    const res = await setColourCycle(device.id, {
+      group_id: group.id,
+      mode: 'static',
+    })
+    setBusy(false)
+    if (res.error) {
+      setStatus(res.message ?? res.error)
+      return
+    }
+    if (res.colour_groups) setColourGroups(res.colour_groups)
+    setStatus(`Stopped cycle on ${group.id}`)
   }
 
   function updateChannel(index: number, value: number) {
@@ -153,8 +215,9 @@ export default function Levels() {
     <section className="page">
       <h1>Levels</h1>
       <p className="lede">
-        Edit sixteen channels (0–4095) and master (0–100). Apply enqueues{' '}
-        <code>set_levels</code> / <code>set_master</code> for the selected device.
+        Edit sixteen channels (0–4095) and master (0–100). RGB/RGBW groups can run a colour
+        cycle (period + palette). Preset recall stops the cycle; power-restore uses last static
+        levels only.
       </p>
 
       <DevicePicker onChange={setDevice} />
@@ -243,6 +306,69 @@ export default function Levels() {
             <button type="button" className="btn-secondary" disabled={busy} onClick={() => void applyMasterOnly()}>
               Apply master only
             </button>
+          </div>
+
+          <div className="cycle-panel">
+            <h2 className="subhead">Colour cycle</h2>
+            {colourGroups.length === 0 ? (
+              <p className="muted-note">
+                No RGB/RGBW groups yet. Define them under Settings → Colour groups, then start a
+                cycle here.
+              </p>
+            ) : (
+              <div className="cycle-list">
+                {colourGroups.map((g) => {
+                  const cycling = g.mode === 'cycle'
+                  return (
+                    <div key={g.id} className={`cycle-row${cycling ? ' active' : ''}`}>
+                      <div className="cycle-meta">
+                        <strong>{g.id}</strong>
+                        <span>
+                          {g.kind.toUpperCase()} · ch [{g.channels.join(', ')}] ·{' '}
+                          {cycling ? 'cycling' : 'static'}
+                        </span>
+                      </div>
+                      <label className="inline-field">
+                        Period ms
+                        <input
+                          type="number"
+                          className="num-md"
+                          min={100}
+                          max={600000}
+                          value={cyclePeriod[g.id] ?? g.period_ms ?? 3000}
+                          disabled={busy || cycling}
+                          onChange={(e) =>
+                            setCyclePeriod((prev) => ({
+                              ...prev,
+                              [g.id]: Math.max(100, Number(e.target.value) || 100),
+                            }))
+                          }
+                        />
+                      </label>
+                      {cycling ? (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          disabled={busy}
+                          onClick={() => void stopCycle(g)}
+                        >
+                          Stop cycle
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          disabled={busy}
+                          onClick={() => void startCycle(g)}
+                        >
+                          Start cycle
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </div>
 
           <div className="save-preset-bar">
