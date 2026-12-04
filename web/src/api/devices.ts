@@ -69,6 +69,32 @@ export type InventoryDevice = {
   notes?: string | null
 }
 
+export type OtaTarget = {
+  id: string
+  scope: 'fleet' | 'device' | string
+  device_id?: string | null
+  device_serial?: string | null
+  device_display_name?: string | null
+  device_firmware_version?: string | null
+  device_status?: string | null
+  release_tag: string
+  version: string
+  manifest_url?: string | null
+  artifact_url?: string | null
+  sha256?: string | null
+  min_hw?: string | null
+  set_by_user_id?: string | null
+  set_by_email?: string | null
+  set_at?: number | null
+  is_active: boolean
+}
+
+export type OtaNudgeResult = {
+  device_id: string
+  cmd_id: string
+  serial?: string
+}
+
 export type ShareInvite = {
   id: string
   max_uses: number
@@ -325,6 +351,91 @@ export async function listInventory(): Promise<{
     return { devices: [], error: body.error, message: body.message }
   }
   return { devices: body.devices ?? [] }
+}
+
+export async function listOtaTargets(includeInactive = false): Promise<{
+  fleet: OtaTarget | null
+  devices: OtaTarget[]
+  targets: OtaTarget[]
+  error?: string
+  message?: string
+}> {
+  const q = includeInactive ? '?include_inactive=1' : ''
+  const res = await apiFetch(`/admin/ota/targets${q}`)
+  const body = await parseJson<{
+    fleet: OtaTarget | null
+    devices: OtaTarget[]
+    targets: OtaTarget[]
+  }>(res)
+  if (!res.ok) {
+    return {
+      fleet: null,
+      devices: [],
+      targets: [],
+      error: body.error,
+      message: body.message,
+    }
+  }
+  return {
+    fleet: body.fleet ?? null,
+    devices: body.devices ?? [],
+    targets: body.targets ?? [],
+  }
+}
+
+export async function setOtaTarget(input: {
+  scope: 'fleet' | 'device'
+  device_id?: string
+  release_tag: string
+  version?: string
+  manifest_url?: string
+  artifact_url?: string
+  sha256?: string
+  min_hw?: string
+  nudge?: boolean
+}): Promise<{
+  ok?: boolean
+  target?: OtaTarget
+  nudged?: OtaNudgeResult[]
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch('/admin/ota/targets', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return parseJson(res)
+}
+
+export async function nudgeOtaTarget(targetId: string): Promise<{
+  ok?: boolean
+  target_id?: string
+  nudged?: OtaNudgeResult[]
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch(`/admin/ota/targets/${encodeURIComponent(targetId)}/nudge`, {
+    method: 'POST',
+    body: '{}',
+  })
+  return parseJson(res)
+}
+
+export async function deactivateOtaTarget(targetId: string): Promise<{
+  ok?: boolean
+  target_id?: string
+  is_active?: boolean
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch(
+    `/admin/ota/targets/${encodeURIComponent(targetId)}/deactivate`,
+    {
+      method: 'POST',
+      body: '{}',
+    },
+  )
+  return parseJson(res)
 }
 
 export async function enqueueCommand(

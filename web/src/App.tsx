@@ -3,6 +3,7 @@ import './App.css'
 import { useAuth } from './auth/AuthContext'
 import RequireAuth from './components/RequireAuth'
 import AdminInventory from './pages/AdminInventory'
+import AdminOta from './pages/AdminOta'
 import AdminShell from './pages/AdminShell'
 import ChangePassword from './pages/ChangePassword'
 import Claim from './pages/Claim'
@@ -110,6 +111,14 @@ export default function App() {
             element={
               <RequireAuth staffOnly>
                 <AdminInventory />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/admin/ota"
+            element={
+              <RequireAuth staffOnly>
+                <AdminOta />
               </RequireAuth>
             }
           />
