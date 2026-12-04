@@ -1,17 +1,39 @@
-import { useState, type FormEvent } from 'react'
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { fetchOAuthStatus, type OAuthProviders } from '../auth/api'
 
 export default function Login() {
   const { user, loading, login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
+  const [search] = useSearchParams()
   const from = (location.state as { from?: string } | null)?.from ?? '/'
 
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [oauth, setOauth] = useState<OAuthProviders | null>(null)
+
+  useEffect(() => {
+    const code = search.get('oauth_error')
+    const message = search.get('oauth_message')
+    if (code) {
+      setError(message || code)
+    }
+  }, [search])
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const status = await fetchOAuthStatus()
+      if (!cancelled) setOauth(status)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   if (!loading && user) {
     if (user.must_change_password) {
@@ -37,13 +59,42 @@ export default function Login() {
     }
   }
 
+  const googleOn = oauth?.google.enabled === true
+  const appleOn = oauth?.apple.enabled === true
+  const returnTo = encodeURIComponent(from.startsWith('/') ? from : '/')
+
   return (
     <section className="page auth-page">
       <h1>Sign in</h1>
       <p className="lede">
-        Use your email, or the bootstrap admin username <code>admin</code>. Google and Apple
-        sign-in come later.
+        Use your email, or the bootstrap admin username <code>admin</code>
+        {googleOn || appleOn ? ', or continue with Google or Apple.' : '.'}
       </p>
+
+      {(googleOn || appleOn) && (
+        <div className="oauth-buttons" aria-label="Social sign-in">
+          {googleOn ? (
+            <a
+              className="btn-oauth btn-oauth-google"
+              href={`/lynx_led/api/auth/oauth/google?return_to=${returnTo}`}
+            >
+              Continue with Google
+            </a>
+          ) : null}
+          {appleOn ? (
+            <a
+              className="btn-oauth btn-oauth-apple"
+              href={`/lynx_led/api/auth/oauth/apple?return_to=${returnTo}`}
+            >
+              Continue with Apple
+            </a>
+          ) : null}
+          <p className="oauth-divider">
+            <span>or</span>
+          </p>
+        </div>
+      )}
+
       <form className="auth-form" onSubmit={onSubmit}>
         <label>
           Email or username

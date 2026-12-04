@@ -25,7 +25,7 @@ final class Config
 
         self::$data = array_replace_recursive($base, $override);
 
-        // Env vars win over file values for DB + app base.
+        // Env vars win over file values for DB + app base + OAuth.
         foreach ([
             'LYNX_APP_BASE' => ['app_base'],
             'LYNX_ENV' => ['env'],
@@ -33,21 +33,44 @@ final class Config
             'LYNX_DB_NAME' => ['db', 'name'],
             'LYNX_DB_USER' => ['db', 'user'],
             'LYNX_DB_PASS' => ['db', 'pass'],
+            'LYNX_OAUTH_STATE_SECRET' => ['oauth', 'state_secret'],
+            'LYNX_GOOGLE_CLIENT_ID' => ['oauth', 'google', 'client_id'],
+            'LYNX_GOOGLE_CLIENT_SECRET' => ['oauth', 'google', 'client_secret'],
+            'LYNX_GOOGLE_REDIRECT_URI' => ['oauth', 'google', 'redirect_uri'],
+            'LYNX_APPLE_CLIENT_ID' => ['oauth', 'apple', 'client_id'],
+            'LYNX_APPLE_TEAM_ID' => ['oauth', 'apple', 'team_id'],
+            'LYNX_APPLE_KEY_ID' => ['oauth', 'apple', 'key_id'],
+            'LYNX_APPLE_PRIVATE_KEY' => ['oauth', 'apple', 'private_key'],
+            'LYNX_APPLE_PRIVATE_KEY_PATH' => ['oauth', 'apple', 'private_key_path'],
+            'LYNX_APPLE_REDIRECT_URI' => ['oauth', 'apple', 'redirect_uri'],
         ] as $env => $path) {
             $val = getenv($env);
             if ($val === false || $val === '') {
                 continue;
             }
-            if (count($path) === 1) {
-                self::$data[$path[0]] = $val;
-            } else {
-                self::$data[$path[0]][$path[1]] = $val;
-            }
+            self::setPath($path, $val);
         }
 
         $port = getenv('LYNX_DB_PORT');
         if ($port !== false && $port !== '') {
             self::$data['db']['port'] = (int) $port;
+        }
+    }
+
+    /** @param list<string> $path */
+    private static function setPath(array $path, mixed $val): void
+    {
+        $ref = &self::$data;
+        $last = count($path) - 1;
+        foreach ($path as $i => $part) {
+            if ($i === $last) {
+                $ref[$part] = $val;
+                return;
+            }
+            if (!isset($ref[$part]) || !is_array($ref[$part])) {
+                $ref[$part] = [];
+            }
+            $ref = &$ref[$part];
         }
     }
 

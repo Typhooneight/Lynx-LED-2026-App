@@ -138,6 +138,64 @@
   max-width: 26rem;
 }
 
+.oauth-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin: 0 0 0.25rem;
+}
+
+.btn-oauth {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+  border-radius: 6px;
+  padding: 0.7rem 1rem;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.btn-oauth-google {
+  background: #f8faf9;
+  color: #1a1a1a;
+}
+
+.btn-oauth-google:hover {
+  border-color: var(--accent);
+}
+
+.btn-oauth-apple {
+  background: #111;
+  color: #f5f5f5;
+  border-color: #222;
+}
+
+.btn-oauth-apple:hover {
+  border-color: #555;
+}
+
+.oauth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.oauth-divider::before,
+.oauth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.oauth-divider span {
+  flex-shrink: 0;
+}
+
 .auth-form {
   display: flex;
   flex-direction: column;

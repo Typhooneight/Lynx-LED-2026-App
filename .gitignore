@@ -6,6 +6,8 @@ node_modules/
 .env.local
 config/config.local.php
 *.local.php
+*.p8
+AuthKey_*.p8
 
 # IDE / OS
 .DS_Store

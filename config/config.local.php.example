@@ -24,4 +24,24 @@ return [
         // PDF bootstrap password goes here once — force-changed on first login.
         'admin_password' => 'REPLACE_WITH_PDF_BOOTSTRAP_PASSWORD',
     ],
+
+    // Google + Apple — omit or leave empty until console credentials exist.
+    // See docs/oauth-setup.md. Buttons stay hidden / endpoints return 501 until filled.
+    'oauth' => [
+        'google' => [
+            'enabled' => true,
+            'client_id' => '',
+            'client_secret' => '',
+        ],
+        'apple' => [
+            'enabled' => true,
+            'client_id' => '',      // Services ID
+            'team_id' => '',
+            'key_id' => '',
+            // Prefer private_key_path outside public_html, mode 600.
+            'private_key_path' => '',
+            // Or inline PEM with \n escapes (never commit):
+            // 'private_key' => "-----BEGIN PRIVATE KEY-----\\n…\\n-----END PRIVATE KEY-----\\n",
+        ],
+    ],
 ];
