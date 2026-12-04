@@ -1,6 +1,7 @@
 import { NavLink, Route, Routes } from 'react-router-dom'
 import './App.css'
 import { useAuth } from './auth/AuthContext'
+import InstallPrompt from './components/InstallPrompt'
 import RequireAuth from './components/RequireAuth'
 import AdminInventory from './pages/AdminInventory'
 import AdminOta from './pages/AdminOta'
@@ -41,6 +42,8 @@ export default function App() {
           )}
         </nav>
       </header>
+
+      <InstallPrompt />
 
       <main className="main">
         <Routes>
