@@ -60,6 +60,8 @@ API lives at `/lynx_led/api/*`.
 
    Or import `sql/migrations/0001_init.sql` in phpMyAdmin.
 
+   Note: `ota_targets.fk_ota_device` is **`ON DELETE RESTRICT`** (not `CASCADE`) because MySQL 8 InnoDB rejects CASCADE on a column that also feeds a STORED generated unique key (`device_active_key`). Clear device OTA pins in app code before deleting a device.
+
 3. Configure credentials (pick one):
 
    - Copy `config/config.example.php` → `config/config.local.php` and set `db.*` (file is gitignored), **or**
