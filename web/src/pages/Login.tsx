@@ -8,7 +8,7 @@ export default function Login() {
   const location = useLocation()
   const from = (location.state as { from?: string } | null)?.from ?? '/'
 
-  const [email, setEmail] = useState('')
+  const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -25,7 +25,8 @@ export default function Login() {
     setError(null)
     setBusy(true)
     try {
-      const result = await login(email.trim(), password)
+      // Bootstrap admin uses username `admin` (not an email address).
+      const result = await login(identifier.trim(), password)
       if (!result.ok) {
         setError(result.message ?? 'Login failed')
         return
@@ -39,18 +40,25 @@ export default function Login() {
   return (
     <section className="page auth-page">
       <h1>Sign in</h1>
-      <p className="lede">Local email / password. Google and Apple sign-in come later.</p>
+      <p className="lede">
+        Use your email, or the bootstrap admin username <code>admin</code>. Google and Apple
+        sign-in come later.
+      </p>
       <form className="auth-form" onSubmit={onSubmit}>
         <label>
-          Email
+          Email or username
           <input
             type="text"
-            name="email"
+            name="username"
+            inputMode="text"
             autoComplete="username"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
             required
-            placeholder="you@example.com"
+            placeholder="admin or you@example.com"
           />
         </label>
         <label>

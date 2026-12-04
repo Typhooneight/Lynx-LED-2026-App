@@ -39,10 +39,17 @@ final class AuthController
         BootstrapAdmin::ensure();
 
         $body = Request::jsonBody();
-        $email = isset($body['email']) ? (string) $body['email'] : '';
+        // Accept email OR username/identifier (bootstrap admin is `admin`, not an email).
+        $login = '';
+        foreach (['login', 'username', 'email'] as $key) {
+            if (isset($body[$key]) && is_string($body[$key]) && trim($body[$key]) !== '') {
+                $login = (string) $body[$key];
+                break;
+            }
+        }
         $password = isset($body['password']) ? (string) $body['password'] : '';
 
-        $result = AuthService::login($email, $password);
+        $result = AuthService::login($login, $password);
         Response::json([
             'token' => $result['token'],
             'user' => AuthService::publicUser($result['user']),
