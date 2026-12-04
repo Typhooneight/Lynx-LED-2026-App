@@ -1,0 +1,89 @@
+<?php
+declare(strict_types=1);
+
+namespace Lynx\Auth;
+
+use Lynx\Database;
+use Lynx\Request;
+use Lynx\Response;
+use PDO;
+
+/**
+ * Device Bearer (or X-Device-Token) + X-Device-Id ACL.
+ * Token → SHA-256 → devices.device_token_hash; scoped to one device_id.
+ */
+final class DeviceAuth
+{
+    public static function hashToken(string $token): string
+    {
+        return hash('sha256', $token);
+    }
+
+    /** URL-safe base64 (~43 chars) from 32 random bytes. */
+    public static function mintToken(): string
+    {
+        return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+    }
+
+    /**
+     * @return array<string, mixed> devices row (no secrets)
+     */
+    public static function requireDevice(): array
+    {
+        $token = Request::deviceToken();
+        if ($token === null || $token === '') {
+            Response::error('unauthenticated', 'Device token required', 401);
+        }
+
+        $headerDeviceId = Request::header('X-Device-Id');
+        if ($headerDeviceId === null || $headerDeviceId === '') {
+            Response::error('unauthenticated', 'X-Device-Id header required', 401);
+        }
+        $headerDeviceId = strtolower(trim($headerDeviceId));
+        if (!self::isUuid($headerDeviceId)) {
+            Response::error('invalid_device_id', 'X-Device-Id must be a UUID', 400);
+        }
+
+        $pdo = Database::pdo();
+        $stmt = $pdo->prepare(
+            'SELECT id, serial, status, owner_user_id, device_token_hash, firmware_version,
+                    last_seen_at, claimed_at, created_at, updated_at
+             FROM devices
+             WHERE device_token_hash = :hash
+             LIMIT 1'
+        );
+        $stmt->execute([':hash' => self::hashToken($token)]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if ($row === false) {
+            Response::error('unauthenticated', 'Invalid device token', 401);
+        }
+
+        $deviceId = strtolower((string) $row['id']);
+        if (!hash_equals($deviceId, $headerDeviceId)) {
+            Response::error('forbidden', 'Token does not match X-Device-Id', 403);
+        }
+
+        $status = (string) $row['status'];
+        if ($status === 'revoked' || $status === 'retired') {
+            Response::error('forbidden', 'Device is ' . $status, 403);
+        }
+        if ($status === 'pre_provisioned') {
+            Response::error('forbidden', 'Device is not claimed', 403);
+        }
+        if (empty($row['device_token_hash'])) {
+            Response::error('unauthenticated', 'Invalid device token', 401);
+        }
+
+        $row['id'] = $deviceId;
+        return $row;
+    }
+
+    public static function isUuid(string $value): bool
+    {
+        return (bool) preg_match(
+            '/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/',
+            strtolower($value)
+        );
+    }
+}
