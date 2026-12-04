@@ -120,25 +120,44 @@ final class AuthService
         return ['user' => $user, 'token' => $token];
     }
 
-    /** @return array{user: array<string, mixed>, token: string} */
-    public static function login(string $email, string $password): array
+    /**
+     * Local sign-in. `$login` is an email address OR a username/identifier
+     * stored in users.email (bootstrap admin uses `admin`, not an email).
+     *
+     * @return array{user: array<string, mixed>, token: string}
+     */
+    public static function login(string $login, string $password): array
     {
-        $email = self::normalizeEmail($email);
-        if ($email === '' || $password === '') {
-            Response::error('invalid_credentials', 'Email and password are required', 400);
+        $login = self::normalizeLogin($login);
+        if ($login === '' || $password === '') {
+            Response::error(
+                'invalid_credentials',
+                'Email or username and password are required',
+                400
+            );
         }
+        if (!self::isValidLoginIdentifier($login)) {
+            Response::error(
+                'invalid_credentials',
+                'Invalid email/username or password',
+                401
+            );
+        }
+
+        // Explicitly allow non-email identifiers (e.g. bootstrap `admin`).
+        // Do not require FILTER_VALIDATE_EMAIL for login.
 
         $pdo = Database::pdo();
         $stmt = $pdo->prepare(
             'SELECT id, email, display_name, password_hash, role, must_change_password,
                     is_active, created_at, last_login_at
-             FROM users WHERE email = :email LIMIT 1'
+             FROM users WHERE email = :login LIMIT 1'
         );
-        $stmt->execute([':email' => $email]);
+        $stmt->execute([':login' => $login]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if ($row === false || empty($row['password_hash'])) {
-            Response::error('invalid_credentials', 'Invalid email or password', 401);
+            Response::error('invalid_credentials', 'Invalid email/username or password', 401);
         }
         if (!(int) $row['is_active']) {
             Response::error('account_disabled', 'Account is disabled', 403);
@@ -241,14 +260,28 @@ final class AuthService
 
     public static function normalizeEmail(string $email): string
     {
-        return strtolower(trim($email));
+        return self::normalizeLogin($email);
+    }
+
+    /** Normalize login identifier (email or username such as bootstrap `admin`). */
+    public static function normalizeLogin(string $login): string
+    {
+        return strtolower(trim($login));
     }
 
     public static function isValidEmail(string $email): bool
     {
-        // Allow the bootstrap admin identifier "admin" for login only — callers
-        // of register() reject it separately. For register, require filter.
+        // Register requires a real email. Login accepts usernames too (see login()).
         return (bool) filter_var($email, FILTER_VALIDATE_EMAIL);
+    }
+
+    public static function isValidLoginIdentifier(string $login): bool
+    {
+        if ($login === '') {
+            return false;
+        }
+        // Username: letters, digits, . _ - @ (covers emails + bootstrap `admin`)
+        return (bool) preg_match('/^[a-z0-9._@+-]{1,255}$/i', $login);
     }
 
     private static function assertPassword(string $password): void

@@ -14,7 +14,7 @@ type AuthState = {
   user: User | null
   loading: boolean
   refresh: () => Promise<void>
-  login: (email: string, password: string) => Promise<{ ok: boolean; message?: string }>
+  login: (loginOrEmail: string, password: string) => Promise<{ ok: boolean; message?: string }>
   register: (
     email: string,
     password: string,
@@ -50,8 +50,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const login = useCallback(async (email: string, password: string) => {
-    const body = await api.login(email, password)
+  const login = useCallback(async (loginOrEmail: string, password: string) => {
+    const body = await api.login(loginOrEmail, password)
     if (body.user && body.token) {
       setUser(body.user)
       return { ok: true }

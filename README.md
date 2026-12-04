@@ -30,7 +30,7 @@ web/                 React + Vite source (base: /lynx_led/)
 | Method | Path | Notes |
 |--------|------|--------|
 | POST | `/lynx_led/api/auth/register` | Standard role account |
-| POST | `/lynx_led/api/auth/login` | Returns Bearer token; sets `lynx_session` cookie |
+| POST | `/lynx_led/api/auth/login` | Email **or** username (`login` / `username` / `email`); Bearer + cookie |
 | POST | `/lynx_led/api/auth/logout` | Revokes session |
 | GET | `/lynx_led/api/auth/me` | Current user |
 | POST | `/lynx_led/api/auth/change-password` | Clears `must_change_password` |
@@ -61,7 +61,7 @@ SPA: `/lynx_led/login`, `/register`, `/change-password`. Admin routes require Ad
    On Ace Host without shell: `GET https://www.typhooneight.com/lynx_led/api/auth/bootstrap`  
    (also runs automatically on login/register/me when config password is set).
 
-3. Sign in as `admin` → forced **Change password** → then Admin works.  
+3. Sign in with username **`admin`** (not an email) on `/lynx_led/login` → forced **Change password** → then Admin works.  
    Activity: `admin.bootstrap_seeded`, `admin.password_changed`.  
    **Never commit** the PDF password.
 

@@ -40,10 +40,12 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   return fetch(`${API}${path}`, { ...init, headers })
 }
 
-export async function login(email: string, password: string): Promise<AuthResponse> {
+/** Sign in with email or username (bootstrap admin identifier is `admin`). */
+export async function login(loginOrEmail: string, password: string): Promise<AuthResponse> {
   const res = await apiFetch('/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    // Send both keys so older/newer API handlers accept the identifier.
+    body: JSON.stringify({ login: loginOrEmail, email: loginOrEmail, password }),
   })
   const body = await parseJson(res)
   if (res.ok && body.token) storeToken(body.token)
