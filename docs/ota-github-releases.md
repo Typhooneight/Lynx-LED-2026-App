@@ -43,9 +43,11 @@ sha256sum lynx-led-esp8266-v1.2.3.bin
 ## Ace Host flow
 
 1. Publish a tagged GitHub Release with `.bin` + `manifest.json`.
-2. Admin/Operator opens **Admin → OTA** (or calls the API) and sets:
-   - **Fleet** target (default for all devices without a pin), or
-   - **Device** pin (overrides fleet for that `device_id`).
+2. Admin/Operator opens **Admin → OTA**. The page scans
+   `GET /api/admin/firmware/releases` (GitHub Releases with `lynx-led-esp8266-*.bin`)
+   and **auto-selects the latest stable tag** (falls back to newest prerelease).
+   Choose fleet or a per-device pin; advanced URL/sha256 fields stay optional
+   (server resolves `sha256` / `min_hw` from `manifest.json` when omitted).
 3. PHP stores a row in `ota_targets` and (by default) enqueues `ota_nudge` cmds.
 4. Device polls `GET /api/device/cmd`, receives:
 

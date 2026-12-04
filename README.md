@@ -180,7 +180,7 @@ Schema patch: `sql/migrations/0002_device_display_name.sql` (also auto-applied b
 ### GitHub Releases OTA
 
 Release assets and `ota_nudge` payload: [`docs/ota-github-releases.md`](docs/ota-github-releases.md).  
-Admin UI: `/lynx_led/admin/ota`. Companion firmware must HTTPS-pull + verify sha256 (follow-up in firmware repo).
+Admin UI: `/lynx_led/admin/ota` — scans GitHub Releases and auto-selects the latest firmware version.
 
 ### Admin USB Web Serial flash
 

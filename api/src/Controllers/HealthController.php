@@ -24,7 +24,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.10.0-softap-handoff',
+            'version' => '0.11.0-ota-github-picker',
             'app_base' => Config::get('app_base'),
             'db' => [
                 'name_set' => $dbName !== '',
