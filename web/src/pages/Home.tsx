@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useAuth } from '../auth/AuthContext'
 
 type Health = {
   ok?: boolean
@@ -9,6 +10,7 @@ type Health = {
 }
 
 export default function Home() {
+  const { user } = useAuth()
   const [health, setHealth] = useState<Health | null>(null)
 
   useEffect(() => {
@@ -32,17 +34,33 @@ export default function Home() {
     <section className="page">
       <h1>Lynx LED</h1>
       <p className="lede">
-        Ace Host scaffold — React SPA + PHP API under <code>/lynx_led</code>. Device
-        control uses MQTT-style HTTPS (not a broker).
+        Home LED control under <code>/lynx_led</code>. Sign in to open Levels, Presets, and
+        Settings. Device messaging is MQTT-style HTTPS (not a broker).
       </p>
       <div className="stub-panel">
-        <p>Open a shell to continue building the control loop:</p>
-        <div className="admin-links">
-          <Link to="/levels">Levels</Link>
-          <Link to="/presets">Presets</Link>
-          <Link to="/settings">Settings</Link>
-          <Link to="/admin">Admin</Link>
-        </div>
+        {user ? (
+          <>
+            <p>
+              Signed in as <code>{user.email}</code> ({user.role}).
+            </p>
+            <div className="admin-links">
+              <Link to="/levels">Levels</Link>
+              <Link to="/presets">Presets</Link>
+              <Link to="/settings">Settings</Link>
+              {(user.role === 'administrator' || user.role === 'operator') && (
+                <Link to="/admin">Admin</Link>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <p>Create an account or sign in to continue.</p>
+            <div className="admin-links">
+              <Link to="/login">Sign in</Link>
+              <Link to="/register">Create account</Link>
+            </div>
+          </>
+        )}
       </div>
       <div className="health">
         API health:{' '}

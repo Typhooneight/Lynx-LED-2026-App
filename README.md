@@ -13,7 +13,7 @@ Companion firmware: [Typhooneight/Lynx-LED-2026-Firmware](https://github.com/Typ
 ## Layout
 
 ```
-api/                 PHP library (bootstrap, router, controllers)
+api/                 PHP library (bootstrap, router, controllers, auth)
 config/              config.example.php → copy to config.local.php (gitignored)
 public/              Web root for /lynx_led (SPA build + api front controller)
   .htaccess          SPA fallback; API routed to api/index.php
@@ -22,6 +22,50 @@ public/              Web root for /lynx_led (SPA build + api front controller)
 sql/migrations/      MySQL 8 schema (0001_init.sql)
 web/                 React + Vite source (base: /lynx_led/)
 ```
+
+---
+
+## Auth (local email/password)
+
+| Method | Path | Notes |
+|--------|------|--------|
+| POST | `/lynx_led/api/auth/register` | Standard role account |
+| POST | `/lynx_led/api/auth/login` | Returns Bearer token; sets `lynx_session` cookie |
+| POST | `/lynx_led/api/auth/logout` | Revokes session |
+| GET | `/lynx_led/api/auth/me` | Current user |
+| POST | `/lynx_led/api/auth/change-password` | Clears `must_change_password` |
+| GET/POST | `/lynx_led/api/auth/bootstrap` | Seeds bootstrap admin from `config.local.php` (idempotent) |
+| GET | `/lynx_led/api/auth/oauth/google` | **501** deferred hook |
+| GET | `/lynx_led/api/auth/oauth/apple` | **501** deferred hook |
+
+SPA: `/lynx_led/login`, `/register`, `/change-password`. Admin routes require Administrator or Operator; forced password change blocks admin until completed. Passwords are stored with PHP `password_hash` only.
+
+### Bootstrap admin (PDF seed — not in git)
+
+1. Put the PDF bootstrap password in **`config/config.local.php`** only:
+
+   ```php
+   'bootstrap' => [
+       'admin_email' => 'admin',
+       'admin_display_name' => 'Administrator',
+       'admin_password' => '…PDF password…',
+   ],
+   ```
+
+2. Seed once:
+
+   ```bash
+   php api/bin/seed-bootstrap-admin.php
+   ```
+
+   On Ace Host without shell: `GET https://www.typhooneight.com/lynx_led/api/auth/bootstrap`  
+   (also runs automatically on login/register/me when config password is set).
+
+3. Sign in as `admin` → forced **Change password** → then Admin works.  
+   Activity: `admin.bootstrap_seeded`, `admin.password_changed`.  
+   **Never commit** the PDF password.
+
+See `config/config.local.php.example`.
 
 ---
 
@@ -34,110 +78,76 @@ Keep typhooneight.com nameservers on Ace Host / WolverineDNS (do **not** change 
 Recommended account layout:
 
 ```
-~/lynx-led-2026-app/          # full git checkout (outside or beside public_html)
+~/lynx-led-2026-app/          # full tree (outside public_html)
   api/
-  config/
-  public/   ───────────────►  public_html/lynx_led/   (copy or symlink contents)
+  config/   # config.local.php mode 600
+  public/   ───────────────►  public_html/lynx_led  (symlink or sync)
   sql/
   web/
 ```
 
-- Copy or sync **`public/`** contents into **`public_html/lynx_led/`**.
-- Keep **`api/`** and **`config/`** as siblings of `public/` so `public/api/index.php` can `require` `../../api/bootstrap.php`.
-- If you place the whole checkout under `public_html/lynx_led/`, ensure `api/.htaccess` and `config/.htaccess` deny web access (included). Prefer keeping secrets **outside** `public_html` when possible.
-
-SPA routes under `/lynx_led/*` fall through to `index.html` via `public/.htaccess`.  
-API lives at `/lynx_led/api/*`.
-
 ### 2. MySQL
 
-1. In cPanel → **MySQL® Databases**: create a database and user; grant the user all privileges on that DB.
-2. Apply the schema:
+1. cPanel → MySQL® Databases: DB + user + privileges.
+2. Apply `sql/migrations/0001_init.sql` (phpMyAdmin or CLI).  
+   Note: `ota_targets.fk_ota_device` is **`ON DELETE RESTRICT`**.
+3. Configure `config/config.local.php` (DB + bootstrap password). **Do not commit.**
 
-   ```bash
-   mysql -u YOUR_DB_USER -p YOUR_DB_NAME < sql/migrations/0001_init.sql
-   ```
-
-   Or import `sql/migrations/0001_init.sql` in phpMyAdmin.
-
-   Note: `ota_targets.fk_ota_device` is **`ON DELETE RESTRICT`** (not `CASCADE`) because MySQL 8 InnoDB rejects CASCADE on a column that also feeds a STORED generated unique key (`device_active_key`). Clear device OTA pins in app code before deleting a device.
-
-3. Configure credentials (pick one):
-
-   - Copy `config/config.example.php` → `config/config.local.php` and set `db.*` (file is gitignored), **or**
-   - Set env vars: `LYNX_DB_HOST`, `LYNX_DB_PORT`, `LYNX_DB_NAME`, `LYNX_DB_USER`, `LYNX_DB_PASS`, optional `LYNX_APP_BASE`.
-
-**Do not commit real passwords.** Bootstrap admin seeding (PDF password → force change) is a later phase.
-
-### 3. Build the SPA
+### 3. Build + sync
 
 ```bash
-cd web
-npm install
-npm run build
+cd web && npm ci && npm run build
+# SFTP/rsync api config public sql → ~/lynx-led-2026-app/
+# Do NOT overwrite config.local.php with empty credentials
 ```
 
-Output lands in `public/` (`emptyOutDir: false` preserves `api/` and `.htaccess`).  
-Then sync `public/` to `public_html/lynx_led/`.
-
-### 4. Smoke check
+### 4. Smoke
 
 - UI: `https://www.typhooneight.com/lynx_led`
-- Health: `https://www.typhooneight.com/lynx_led/api/health`
-
-TLS: use existing Let’s Encrypt on Ace Host (HTTPS).
+- Health: `https://www.typhooneight.com/lynx_led/api/health` (`auth.local: true`)
+- Bootstrap: `…/api/auth/bootstrap` → `seeded: true`
+- Login as bootstrap admin → change password → `/admin`
 
 ---
 
 ## Local development
 
 ```bash
-# Terminal A — PHP API (router script maps /lynx_led/api → public/api)
-cd /path/to/repo
+# Terminal A — PHP API
 php -S 127.0.0.1:8080 -t public public/router-dev.php
 
 # Terminal B — Vite
-cd web
-npm install
-npm run dev
+cd web && npm install && npm run dev
 ```
 
-Vite proxies `/lynx_led/api` to `http://127.0.0.1:8080`.
-
-Optional: copy `config/config.example.php` → `config/config.local.php` and point at a local MySQL.
+Vite proxies `/lynx_led/api` to `http://127.0.0.1:8080`.  
+Copy `config.example.php` → `config.local.php` and point at MySQL.
 
 ---
 
-## API stubs (scaffold)
+## Device stubs (unchanged)
 
 | Method | Path | Notes |
 |--------|------|--------|
-| GET | `/lynx_led/api/health` | Live; reports DB reachability |
-| POST | `/lynx_led/api/auth/login` | 501 stub |
-| POST | `/lynx_led/api/auth/logout` | 501 stub |
-| GET | `/lynx_led/api/auth/me` | 501 stub |
-| POST | `/lynx_led/api/auth/change-password` | 501 stub |
-| POST | `/lynx_led/api/device/state` | 501 stub · logical `lynx/{id}/state` |
-| GET | `/lynx_led/api/device/cmd` | 501 stub · logical `lynx/{id}/cmd` |
-| POST | `/lynx_led/api/device/cmd/ack` | 501 stub |
-| POST | `/lynx_led/api/device/lwt` | 501 stub · logical `lynx/{id}/lwt` |
-
-Device auth (later): `Authorization: Bearer <device_token>` + `X-Device-Id`.
+| GET | `/lynx_led/api/health` | Live; DB + auth flags |
+| POST | `/lynx_led/api/device/state` | 501 · logical `lynx/{id}/state` |
+| GET | `/lynx_led/api/device/cmd` | 501 · logical `lynx/{id}/cmd` |
+| POST | `/lynx_led/api/device/cmd/ack` | 501 |
+| POST | `/lynx_led/api/device/lwt` | 501 · logical `lynx/{id}/lwt` |
 
 ---
 
-## SPA shells
+## SPA routes
 
 | Route | Purpose |
 |-------|---------|
-| `/lynx_led/` | Home + API health ping |
-| `/lynx_led/levels` | Levels placeholder |
-| `/lynx_led/presets` | Presets placeholder |
-| `/lynx_led/settings` | Settings placeholder |
-| `/lynx_led/admin` | Admin hub + users / inventory / activity stubs |
+| `/lynx_led/` | Home |
+| `/lynx_led/login` · `/register` · `/change-password` | Auth |
+| `/lynx_led/levels` · `/presets` · `/settings` | Signed-in shells |
+| `/lynx_led/admin/*` | Staff-only stubs |
 
 ---
 
 ## Next phases
 
-Auth + bootstrap admin → device claim/register → cmd/state MySQL loop → USB inventory stubs → OTA → voice.
+Device claim/register → cmd/state MySQL loop → USB inventory → OTA → Google/Apple OAuth → voice.

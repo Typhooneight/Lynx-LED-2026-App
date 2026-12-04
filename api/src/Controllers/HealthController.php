@@ -24,12 +24,16 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.1.0-scaffold',
+            'version' => '0.2.0-auth',
             'app_base' => Config::get('app_base'),
             'db' => [
                 'name_set' => $dbName !== '',
                 'local_config' => $hasLocalConfig,
                 'reachable' => $dbOk,
+            ],
+            'auth' => [
+                'local' => true,
+                'oauth' => ['google' => 'deferred', 'apple' => 'deferred'],
             ],
             'ts' => (int) round(microtime(true) * 1000),
         ]);
