@@ -75,4 +75,10 @@ return [
 
     // Long-poll cap under PHP max_execution_time on Ace Host.
     'device_cmd_wait_ms_max' => 25_000,
+
+    // Companion firmware GitHub Releases (USB flash + OTA asset listing).
+    'firmware' => [
+        'github_owner' => getenv('LYNX_FIRMWARE_GITHUB_OWNER') ?: 'Typhooneight',
+        'github_repo' => getenv('LYNX_FIRMWARE_GITHUB_REPO') ?: 'Lynx-LED-2026-Firmware',
+    ],
 ];

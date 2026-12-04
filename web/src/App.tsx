@@ -3,6 +3,7 @@ import './App.css'
 import { useAuth } from './auth/AuthContext'
 import InstallPrompt from './components/InstallPrompt'
 import RequireAuth from './components/RequireAuth'
+import AdminFlash from './pages/AdminFlash'
 import AdminInventory from './pages/AdminInventory'
 import AdminOta from './pages/AdminOta'
 import AdminShell from './pages/AdminShell'
@@ -124,6 +125,14 @@ export default function App() {
             element={
               <RequireAuth staffOnly>
                 <AdminOta />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/admin/flash"
+            element={
+              <RequireAuth staffOnly>
+                <AdminFlash />
               </RequireAuth>
             }
           />

@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 use Lynx\Controllers\AdminDeviceController;
+use Lynx\Controllers\AdminFirmwareController;
 use Lynx\Controllers\AdminOtaController;
 use Lynx\Controllers\AuthController;
 use Lynx\Controllers\ClaimShareController;
@@ -67,3 +68,7 @@ $router->get('/admin/ota/targets', [AdminOtaController::class, 'listTargets']);
 $router->post('/admin/ota/targets', [AdminOtaController::class, 'setTarget']);
 $router->post('/admin/ota/targets/{target_id}/nudge', [AdminOtaController::class, 'nudgeTarget']);
 $router->post('/admin/ota/targets/{target_id}/deactivate', [AdminOtaController::class, 'deactivateTarget']);
+
+// USB Web Serial flash — list / proxy GitHub Release .bin (staff workstation)
+$router->get('/admin/firmware/releases', [AdminFirmwareController::class, 'listReleases']);
+$router->get('/admin/firmware/releases/{tag}/bin', [AdminFirmwareController::class, 'downloadBin']);

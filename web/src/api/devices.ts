@@ -546,3 +546,111 @@ export function clampMaster(n: number): number {
   if (!Number.isFinite(n)) return 0
   return Math.max(0, Math.min(100, Math.round(n)))
 }
+
+export type FirmwareReleaseAsset = {
+  name: string
+  url: string
+  size?: number | null
+}
+
+export type FirmwareRelease = {
+  tag: string
+  name: string
+  prerelease: boolean
+  published_at?: string | null
+  bin: FirmwareReleaseAsset
+  manifest?: FirmwareReleaseAsset | null
+  proxy_bin_url: string
+}
+
+export type FirmwareFlashDefaults = {
+  chip: string
+  board: string
+  flash_mode: string
+  flash_freq: string
+  flash_size: string
+  flash_offset: string
+  baudrate: number
+  upload_baudrate: number
+  boot_note: string
+}
+
+export async function listFirmwareReleases(): Promise<{
+  repo: string
+  flash_defaults: FirmwareFlashDefaults | null
+  releases: FirmwareRelease[]
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch('/admin/firmware/releases')
+  const body = await parseJson<{
+    repo: string
+    flash_defaults: FirmwareFlashDefaults
+    releases: FirmwareRelease[]
+  }>(res)
+  if (!res.ok) {
+    return {
+      repo: '',
+      flash_defaults: null,
+      releases: [],
+      error: body.error,
+      message: body.message,
+    }
+  }
+  return {
+    repo: body.repo ?? '',
+    flash_defaults: body.flash_defaults ?? null,
+    releases: body.releases ?? [],
+  }
+}
+
+/** Download a Release .bin via the Ace Host proxy (staff session). */
+export async function fetchFirmwareReleaseBin(tag: string): Promise<{
+  data?: Uint8Array
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch(`/admin/firmware/releases/${encodeURIComponent(tag)}/bin`)
+  if (!res.ok) {
+    const body = await parseJson(res)
+    return { error: body.error ?? 'download_failed', message: body.message }
+  }
+  const buf = await res.arrayBuffer()
+  return { data: new Uint8Array(buf) }
+}
+
+export async function registerDevice(input: {
+  serial?: string
+  hw_revision?: string
+  notes?: string
+}): Promise<{
+  device_id?: string
+  serial?: string
+  status?: string
+  claim?: { secret: string; expires_at: string; qr_url: string }
+  provisioning_blob?: Record<string, string>
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch('/admin/devices/register', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return parseJson(res)
+}
+
+export async function issueDeviceToken(deviceId: string): Promise<{
+  device_id?: string
+  serial?: string
+  status?: string
+  device_token?: string
+  http?: Record<string, unknown>
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch(`/admin/devices/${encodeURIComponent(deviceId)}/issue-token`, {
+    method: 'POST',
+    body: '{}',
+  })
+  return parseJson(res)
+}
