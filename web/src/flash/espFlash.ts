@@ -42,6 +42,8 @@ export type FlashSession = {
 
 type FlashArgs = {
   firmware: Uint8Array
+  /** Already-authorized SerialPort from the COM dropdown; otherwise requestPort(). */
+  port?: SerialPort
   defaults?: Partial<FlashDefaults>
   eraseAll?: boolean
   onProgress: (p: FlashProgress) => void
@@ -95,10 +97,23 @@ export async function flashEsp8266(args: FlashArgs): Promise<{ chip: string }> {
 
   try {
     assertNotAborted(args.signal)
-    report({ phase: 'requesting_port', message: 'Select the USB serial port…', percent: 0 })
-
-    port = await navigator.serial.requestPort({ filters: ESP_USB_FILTERS })
+    if (args.port) {
+      port = args.port
+      report({ phase: 'connecting', message: 'Opening selected serial port…', percent: 2 })
+    } else {
+      report({ phase: 'requesting_port', message: 'Select the USB serial port…', percent: 0 })
+      port = await navigator.serial.requestPort({ filters: ESP_USB_FILTERS })
+    }
     assertNotAborted(args.signal)
+
+    // Ensure the port is closed before Transport opens it (prior flash / monitor).
+    try {
+      if (port.readable || port.writable) {
+        await port.close()
+      }
+    } catch {
+      /* ignore */
+    }
 
     transport = new Transport(port, true)
     const terminal = {

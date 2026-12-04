@@ -61,6 +61,14 @@ See also [`ota-github-releases.md`](ota-github-releases.md).
 
 ---
 
+## Serial port dropdown
+
+The flash page lists **authorized** Web Serial ports (USB-UART bridges the browser has already granted to this origin), with labels like `Silicon Labs CP210x · VID 10C4 · PID EA60 (#1)`.
+
+- **Add USB device…** calls `navigator.serial.requestPort()` (Chrome/Edge picker).
+- **Refresh ports** / `connect`+`disconnect` events keep the list current when you plug or unplug.
+- Web Serial **does not** expose OS COM names (`COM3`, `/dev/ttyUSB0`); only USB VID/PID (and similar) after the user grants access.
+
 ## Progress & cleanup
 
 UI phases: select port → connect → erase (optional) / write progress → hard reset → success/fail.  

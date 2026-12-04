@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
   fetchFirmwareReleaseBin,
@@ -9,7 +9,15 @@ import {
   type FirmwareRelease,
 } from '../api/devices'
 import { flashEsp8266, type FlashPhase } from '../flash/espFlash'
-import { checkWebSerialSupport } from '../flash/webSerialSupport'
+import {
+  checkWebSerialSupport,
+  listGrantedSerialPorts,
+  requestSerialPort,
+  subscribeSerialPortChanges,
+  type ListedSerialPort,
+} from '../flash/webSerialSupport'
+
+const PORT_REQUEST_NEW = '__request_new__'
 
 type SourceMode = 'release' | 'local'
 
@@ -45,6 +53,8 @@ export default function AdminFlash() {
   const [selectedTag, setSelectedTag] = useState('')
   const [localFile, setLocalFile] = useState<File | null>(null)
   const [eraseAll, setEraseAll] = useState(false)
+  const [serialPorts, setSerialPorts] = useState<ListedSerialPort[]>([])
+  const [selectedPortKey, setSelectedPortKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [phase, setPhase] = useState<FlashPhase>('idle')
   const [percent, setPercent] = useState(0)
@@ -69,6 +79,29 @@ export default function AdminFlash() {
       abortRef.current?.abort()
     }
   }, [])
+
+  const refreshSerialPorts = useCallback(async (preferKey?: string) => {
+    if (!support.supported) {
+      setSerialPorts([])
+      setSelectedPortKey('')
+      return
+    }
+    const listed = await listGrantedSerialPorts()
+    if (!mountedRef.current) return
+    setSerialPorts(listed)
+    setSelectedPortKey((prev) => {
+      const want = preferKey || prev
+      if (want && listed.some((p) => p.key === want)) return want
+      return listed[0]?.key ?? ''
+    })
+  }, [support.supported])
+
+  useEffect(() => {
+    void refreshSerialPorts()
+    return subscribeSerialPortChanges(() => {
+      void refreshSerialPorts()
+    })
+  }, [refreshSerialPorts])
 
   useEffect(() => {
     let cancelled = false
@@ -120,6 +153,37 @@ export default function AdminFlash() {
     return res.data
   }
 
+  async function onRequestNewPort() {
+    if (!support.supported || busy) return
+    setError(null)
+    try {
+      const port = await requestSerialPort()
+      const listed = await listGrantedSerialPorts()
+      const match = listed.find((p) => p.port === port)
+      setSerialPorts(listed)
+      setSelectedPortKey(match?.key ?? listed[0]?.key ?? '')
+      setStatus(
+        match
+          ? `Authorized ${match.label}. Ready to flash.`
+          : 'USB serial port authorized. Ready to flash.',
+      )
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'NotFoundError') {
+        setError('No serial port selected.')
+        return
+      }
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  async function onPortSelectChange(value: string) {
+    if (value === PORT_REQUEST_NEW) {
+      await onRequestNewPort()
+      return
+    }
+    setSelectedPortKey(value)
+  }
+
   async function onFlash() {
     if (!support.supported || busy) return
     setBusy(true)
@@ -141,8 +205,15 @@ export default function AdminFlash() {
       if (firmware.byteLength < 1024) {
         throw new Error('Firmware image looks too small — check the .bin file.')
       }
+      let port = serialPorts.find((p) => p.key === selectedPortKey)?.port
+      if (!port) {
+        // No authorized port yet — browser picker (also adds it to the dropdown afterward).
+        port = await requestSerialPort()
+        await refreshSerialPorts()
+      }
       await flashEsp8266({
         firmware,
+        port,
         eraseAll,
         signal: ac.signal,
         onProgress: (p) => {
@@ -158,6 +229,7 @@ export default function AdminFlash() {
       })
       if (mountedRef.current) {
         setStatus('Flash succeeded. Register the serial and issue a claim QR / device token next.')
+        void refreshSerialPorts(selectedPortKey)
       }
     } catch (err) {
       if (!mountedRef.current) return
@@ -168,6 +240,7 @@ export default function AdminFlash() {
       }
       setError(err instanceof Error ? err.message : String(err))
       setPhase('error')
+      void refreshSerialPorts()
     } finally {
       abortRef.current = null
       if (mountedRef.current) setBusy(false)
@@ -260,6 +333,59 @@ export default function AdminFlash() {
           {flashDefaults.boot_note}
         </div>
       ) : null}
+
+      <div className="flash-panel">
+        <h2 className="subhead">Serial port</h2>
+        {support.supported ? (
+          <>
+            <label className="flash-field">
+              Connected / authorized COM devices
+              <select
+                value={selectedPortKey || ''}
+                onChange={(e) => void onPortSelectChange(e.target.value)}
+                disabled={busy}
+              >
+                {serialPorts.length === 0 ? (
+                  <option value="" disabled>
+                    No authorized ports yet
+                  </option>
+                ) : null}
+                {serialPorts.map((p) => (
+                  <option key={p.key} value={p.key}>
+                    {p.label}
+                  </option>
+                ))}
+                <option value={PORT_REQUEST_NEW}>Add USB device… (browser picker)</option>
+              </select>
+            </label>
+            <div className="control-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={busy}
+                onClick={() => void onRequestNewPort()}
+              >
+                Add USB device…
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={busy}
+                onClick={() => void refreshSerialPorts()}
+              >
+                Refresh ports
+              </button>
+            </div>
+            <p className="muted-note">
+              Browsers only list ports this site has been granted. Use{' '}
+              <strong>Add USB device…</strong> once per adapter; plug/unplug updates the list
+              automatically. OS COM names (COM3 /ttyUSB0) are not exposed by Web Serial.
+            </p>
+          </>
+        ) : (
+          <p className="muted-note">Serial port list unavailable in this browser.</p>
+        )}
+      </div>
 
       <div className="flash-panel">
         <h2 className="subhead">Firmware source</h2>
