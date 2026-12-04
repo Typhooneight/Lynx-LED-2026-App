@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
+  deviceLabel,
   getSelectedDeviceId,
   listMyDevices,
   setSelectedDeviceId,
@@ -93,7 +94,7 @@ export default function DevicePicker({ onChange }: Props) {
         >
           {devices.map((d) => (
             <option key={d.id} value={d.id}>
-              {d.serial} · {d.status} · {d.access}
+              {deviceLabel(d)} · {d.status} · {d.access}
             </option>
           ))}
         </select>

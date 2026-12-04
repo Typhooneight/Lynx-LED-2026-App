@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 use Lynx\Controllers\AdminDeviceController;
 use Lynx\Controllers\AuthController;
+use Lynx\Controllers\ClaimShareController;
 use Lynx\Controllers\DeviceController;
 use Lynx\Controllers\HealthController;
 use Lynx\Controllers\OwnerDeviceController;
@@ -31,15 +32,25 @@ $router->get('/device/cmd', [DeviceController::class, 'cmd']);
 $router->post('/device/cmd/ack', [DeviceController::class, 'cmdAck']);
 $router->post('/device/lwt', [DeviceController::class, 'lwt']);
 
-// Session owner / share — list, state, presets, fade, commands
+// Claim / share (session)
+$router->post('/devices/claim', [ClaimShareController::class, 'claim']);
+$router->post('/devices/{device_id}/shares', [ClaimShareController::class, 'createShare']);
+$router->get('/devices/{device_id}/shares', [ClaimShareController::class, 'listShares']);
+$router->post('/devices/{device_id}/shares/accept', [ClaimShareController::class, 'acceptShare']);
+$router->post('/devices/{device_id}/shares/revoke', [ClaimShareController::class, 'revokeShare']);
+
+// Session owner / share — list, state, presets, fade, settings, commands
 $router->get('/devices', [OwnerDeviceController::class, 'listMine']);
 $router->get('/devices/{device_id}/state', [OwnerDeviceController::class, 'getState']);
 $router->get('/devices/{device_id}/presets', [OwnerDeviceController::class, 'listPresets']);
 $router->put('/devices/{device_id}/presets/{slot}', [OwnerDeviceController::class, 'savePreset']);
 $router->patch('/devices/{device_id}/fade', [OwnerDeviceController::class, 'setFade']);
+$router->patch('/devices/{device_id}/channel-names', [OwnerDeviceController::class, 'setChannelNames']);
+$router->patch('/devices/{device_id}', [OwnerDeviceController::class, 'patchDevice']);
 $router->post('/devices/{device_id}/commands', [AdminDeviceController::class, 'enqueueCommand']);
 
-// Admin / operator stubs — register, issue token, enqueue cmds
+// Admin / operator
+$router->get('/admin/devices', [AdminDeviceController::class, 'inventory']);
 $router->post('/admin/devices/register', [AdminDeviceController::class, 'register']);
 $router->post('/admin/devices/{device_id}/issue-token', [AdminDeviceController::class, 'issueToken']);
 $router->post('/admin/devices/{device_id}/commands', [AdminDeviceController::class, 'enqueueCommand']);

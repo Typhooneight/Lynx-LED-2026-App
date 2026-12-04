@@ -2,8 +2,10 @@ import { NavLink, Route, Routes } from 'react-router-dom'
 import './App.css'
 import { useAuth } from './auth/AuthContext'
 import RequireAuth from './components/RequireAuth'
+import AdminInventory from './pages/AdminInventory'
 import AdminShell from './pages/AdminShell'
 import ChangePassword from './pages/ChangePassword'
+import Claim from './pages/Claim'
 import Home from './pages/Home'
 import Levels from './pages/Levels'
 import Login from './pages/Login'
@@ -11,6 +13,7 @@ import Placeholder from './pages/Placeholder'
 import Presets from './pages/Presets'
 import Register from './pages/Register'
 import Settings from './pages/Settings'
+import ShareAccept from './pages/ShareAccept'
 
 export default function App() {
   const { user, loading, logout } = useAuth()
@@ -43,6 +46,22 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/change-password" element={<ChangePassword />} />
+          <Route
+            path="/claim"
+            element={
+              <RequireAuth>
+                <Claim />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/share"
+            element={
+              <RequireAuth>
+                <ShareAccept />
+              </RequireAuth>
+            }
+          />
           <Route
             path="/levels"
             element={
@@ -90,10 +109,7 @@ export default function App() {
             path="/admin/inventory"
             element={
               <RequireAuth staffOnly>
-                <Placeholder
-                  title="Inventory"
-                  note="Field inventory (serial, status, owner, firmware) — Phase 5 stub."
-                />
+                <AdminInventory />
               </RequireAuth>
             }
           />

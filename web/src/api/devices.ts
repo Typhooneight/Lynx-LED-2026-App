@@ -3,6 +3,7 @@ import { apiFetch } from '../auth/api'
 export type DeviceSummary = {
   id: string
   serial: string
+  display_name?: string | null
   status: string
   access: 'owner' | 'shared' | 'staff' | string
   firmware_version?: string | null
@@ -52,6 +53,42 @@ export type CommandResult = {
   message?: string
 }
 
+export type InventoryDevice = {
+  id: string
+  serial: string
+  display_name?: string | null
+  status: string
+  owner_user_id?: string | null
+  owner_email?: string | null
+  owner_display_name?: string | null
+  firmware_version?: string | null
+  last_seen_at?: number | null
+  claimed_at?: number | null
+  created_at?: number
+  hw_revision?: string | null
+  notes?: string | null
+}
+
+export type ShareInvite = {
+  id: string
+  max_uses: number
+  use_count: number
+  expires_at: number
+  revoked_at: number | null
+  created_at: number
+  active: boolean
+}
+
+export type DeviceShare = {
+  id: string
+  user_id: string
+  email?: string | null
+  display_name?: string | null
+  created_at: number
+  revoked_at: number | null
+  active: boolean
+}
+
 const DEVICE_KEY = 'lynx_selected_device_id'
 
 export function getSelectedDeviceId(): string | null {
@@ -80,6 +117,11 @@ async function parseJson<T>(res: Response): Promise<T & { error?: string; messag
       message?: string
     }
   }
+}
+
+export function deviceLabel(d: Pick<DeviceSummary, 'serial' | 'display_name'>): string {
+  const name = d.display_name?.trim()
+  return name ? `${name} (${d.serial})` : d.serial
 }
 
 export async function listMyDevices(): Promise<{
@@ -145,6 +187,146 @@ export async function setFade(
   return parseJson(res)
 }
 
+export async function setChannelNames(
+  deviceId: string,
+  channelNames: string[],
+): Promise<{ ok?: boolean; channel_names?: string[]; error?: string; message?: string }> {
+  const res = await apiFetch(`/devices/${encodeURIComponent(deviceId)}/channel-names`, {
+    method: 'PATCH',
+    body: JSON.stringify({ channel_names: channelNames }),
+  })
+  return parseJson(res)
+}
+
+export async function renameDevice(
+  deviceId: string,
+  displayName: string | null,
+): Promise<{
+  ok?: boolean
+  display_name?: string | null
+  serial?: string
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch(`/devices/${encodeURIComponent(deviceId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ display_name: displayName }),
+  })
+  return parseJson(res)
+}
+
+export async function claimDevice(
+  deviceId: string,
+  claimSecret: string,
+): Promise<{
+  device_id?: string
+  serial?: string
+  status?: string
+  owner_user_id?: string
+  provisioning?: {
+    mode?: string
+    ap_ssid_prefix?: string
+    device_token?: string
+    http?: { api_base?: string }
+  }
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch('/devices/claim', {
+    method: 'POST',
+    body: JSON.stringify({
+      v: 1,
+      kind: 'claim',
+      device_id: deviceId,
+      claim_secret: claimSecret,
+    }),
+  })
+  return parseJson(res)
+}
+
+export async function createShareInvite(
+  deviceId: string,
+  maxUses = 1,
+): Promise<{
+  ok?: boolean
+  invite?: {
+    id: string
+    device_id: string
+    serial: string
+    secret: string
+    max_uses: number
+    expires_at: string
+    qr_url: string
+  }
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch(`/devices/${encodeURIComponent(deviceId)}/shares`, {
+    method: 'POST',
+    body: JSON.stringify({ max_uses: maxUses }),
+  })
+  return parseJson(res)
+}
+
+export async function acceptShareInvite(
+  deviceId: string,
+  inviteSecret: string,
+): Promise<{
+  ok?: boolean
+  device_id?: string
+  serial?: string
+  access?: string
+  share_id?: string
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch(`/devices/${encodeURIComponent(deviceId)}/shares/accept`, {
+    method: 'POST',
+    body: JSON.stringify({
+      v: 1,
+      kind: 'share',
+      invite_secret: inviteSecret,
+    }),
+  })
+  return parseJson(res)
+}
+
+export async function listShares(deviceId: string): Promise<{
+  device_id?: string
+  serial?: string
+  invites?: ShareInvite[]
+  shares?: DeviceShare[]
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch(`/devices/${encodeURIComponent(deviceId)}/shares`)
+  return parseJson(res)
+}
+
+export async function revokeShare(
+  deviceId: string,
+  payload: { invite_id?: string; share_id?: string; user_id?: string },
+): Promise<{ ok?: boolean; error?: string; message?: string }> {
+  const res = await apiFetch(`/devices/${encodeURIComponent(deviceId)}/shares/revoke`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return parseJson(res)
+}
+
+export async function listInventory(): Promise<{
+  devices: InventoryDevice[]
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch('/admin/devices')
+  const body = await parseJson<{ devices: InventoryDevice[] }>(res)
+  if (!res.ok) {
+    return { devices: [], error: body.error, message: body.message }
+  }
+  return { devices: body.devices ?? [] }
+}
+
 export async function enqueueCommand(
   deviceId: string,
   op: string,
@@ -159,6 +341,10 @@ export async function enqueueCommand(
 
 export function emptyChannels(): number[] {
   return Array.from({ length: 16 }, () => 0)
+}
+
+export function defaultChannelNames(): string[] {
+  return Array.from({ length: 16 }, (_, i) => `Ch ${i}`)
 }
 
 export function clampChannel(n: number): number {

@@ -146,12 +146,22 @@ Auth on every device route: `Authorization: Bearer <device_token>` (or `X-Device
 | GET | `/lynx_led/api/devices/{device_id}/presets` | OFF metadata + slots 1–12 |
 | PUT | `/lynx_led/api/devices/{device_id}/presets/{slot}` | Save named preset snapshot |
 | PATCH | `/lynx_led/api/devices/{device_id}/fade` | Persist fade + enqueue `set_fade` |
+| PATCH | `/lynx_led/api/devices/{device_id}/channel-names` | Persist 16 channel labels |
+| PATCH | `/lynx_led/api/devices/{device_id}` | Owner rename (`display_name`) |
 | POST | `/lynx_led/api/devices/{device_id}/commands` | Owner / share / staff — enqueue `op` + `payload` |
+| POST | `/lynx_led/api/devices/claim` | Claim via QR params / JSON (`device_id` + `claim_secret`) |
+| POST | `/lynx_led/api/devices/{device_id}/shares` | Owner create share invite (secret once) |
+| GET | `/lynx_led/api/devices/{device_id}/shares` | List invites + shares |
+| POST | `/lynx_led/api/devices/{device_id}/shares/accept` | Invitee accept |
+| POST | `/lynx_led/api/devices/{device_id}/shares/revoke` | Revoke invite or share |
+| GET | `/lynx_led/api/admin/devices` | Staff inventory (status / serial / owner) |
 | POST | `/lynx_led/api/admin/devices/register` | Admin / Operator — pre-provision + claim secret once |
 | POST | `/lynx_led/api/admin/devices/{device_id}/issue-token` | Admin / Operator — mint `device_token` once (smoke / SoftAP) |
 | POST | `/lynx_led/api/admin/devices/{device_id}/commands` | Admin / Operator — same enqueue |
 
 Never put device tokens or claim secrets in git, PR bodies, or public docs.
+
+Schema patch: `sql/migrations/0002_device_display_name.sql` (also auto-applied by PHP `SchemaPatch` on first Settings/list/claim touch).
 
 ---
 
@@ -161,10 +171,12 @@ Never put device tokens or claim secrets in git, PR bodies, or public docs.
 |-------|---------|
 | `/lynx_led/` | Home |
 | `/lynx_led/login` · `/register` · `/change-password` | Auth |
+| `/lynx_led/claim?d=&c=&v=1` | Claim QR deep link |
+| `/lynx_led/share?d=&i=&v=1` | Share invite accept |
 | `/lynx_led/levels` | Channel + master controls; save to preset; enqueue cmds |
 | `/lynx_led/presets` | OFF + 12 presets, fade, recall |
-| `/lynx_led/settings` | Placeholder |
-| `/lynx_led/admin/*` | Staff-only stubs |
+| `/lynx_led/settings` | Channel names, fade, rename, share invites |
+| `/lynx_led/admin` · `/admin/inventory` | Staff hub + inventory stub |
 
 ---
 
