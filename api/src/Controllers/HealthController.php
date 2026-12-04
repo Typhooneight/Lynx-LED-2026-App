@@ -24,7 +24,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.6.0-ota-targets',
+            'version' => '0.7.0-colour-cycle',
             'app_base' => Config::get('app_base'),
             'db' => [
                 'name_set' => $dbName !== '',
@@ -49,6 +49,8 @@ final class HealthController
                 'save_preset' => 'PUT /api/devices/{id}/presets/{slot}',
                 'fade' => 'PATCH /api/devices/{id}/fade',
                 'channel_names' => 'PATCH /api/devices/{id}/channel-names',
+                'colour_groups' => 'PUT /api/devices/{id}/colour-groups',
+                'colour_cycle' => 'POST /api/devices/{id}/colour-cycle',
                 'rename' => 'PATCH /api/devices/{id}',
                 'commands' => 'POST /api/devices/{id}/commands',
                 'claim' => 'POST /api/devices/claim',

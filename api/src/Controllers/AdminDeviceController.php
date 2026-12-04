@@ -6,6 +6,7 @@ namespace Lynx\Controllers;
 use Lynx\Activity;
 use Lynx\Auth\AuthService;
 use Lynx\Auth\DeviceAuth;
+use Lynx\ColourGroups;
 use Lynx\Config;
 use Lynx\Database;
 use Lynx\DeviceAccess;
@@ -286,6 +287,77 @@ final class AdminDeviceController
         }
 
         $now = self::nowMs();
+        $pdo = Database::pdo();
+        $extraCommands = [];
+
+        // Colour-cycle: validate + persist group mode before enqueue.
+        if ($op === 'set_colour_cycle') {
+            $existing = ColourGroups::loadForDevice($pdo, $deviceId);
+            $groups = ColourGroups::applyCyclePayload($existing, $payload);
+            ColourGroups::saveForDevice($pdo, $deviceId, $groups, $now);
+            // Normalize payload to the stored group snapshot.
+            foreach ($groups as $g) {
+                if ((string) $g['id'] === trim((string) ($payload['group_id'] ?? ''))) {
+                    $payload = [
+                        'group_id' => $g['id'],
+                        'kind' => $g['kind'],
+                        'channels' => $g['channels'],
+                        'mode' => $g['mode'],
+                    ];
+                    if ($g['mode'] === 'cycle') {
+                        $payload['period_ms'] = $g['period_ms'];
+                        $payload['palette'] = $g['palette'];
+                    }
+                    break;
+                }
+            }
+        }
+
+        // Preset recall stops any running cycle (architecture §7a).
+        if ($op === 'recall_preset') {
+            $existing = ColourGroups::loadForDevice($pdo, $deviceId);
+            $stopped = ColourGroups::stopAllCycles($existing);
+            if ($stopped['stopped'] !== []) {
+                ColourGroups::saveForDevice($pdo, $deviceId, $stopped['groups'], $now);
+                foreach ($stopped['stopped'] as $groupId) {
+                    $stopId = Uuid::v4();
+                    $stopJson = json_encode([
+                        'op' => 'set_colour_cycle',
+                        'payload' => [
+                            'group_id' => $groupId,
+                            'mode' => 'static',
+                        ],
+                    ], JSON_UNESCAPED_SLASHES);
+                    $stopIns = $pdo->prepare(
+                        'INSERT INTO device_command_queue
+                            (id, device_id, payload_json, created_at, expires_at, delivered_at, acked_at)
+                         VALUES
+                            (:id, :device_id, :payload_json, :created_at, :expires_at, NULL, NULL)'
+                    );
+                    $expiresStop = $ttlMs > 0 ? $now + $ttlMs : null;
+                    $stopIns->execute([
+                        ':id' => $stopId,
+                        ':device_id' => $deviceId,
+                        ':payload_json' => $stopJson,
+                        ':created_at' => $now,
+                        ':expires_at' => $expiresStop,
+                    ]);
+                    $extraCommands[] = [
+                        'id' => $stopId,
+                        'op' => 'set_colour_cycle',
+                        'group_id' => $groupId,
+                        'mode' => 'static',
+                    ];
+                    Activity::log('device.cmd_enqueued', $auth['user']['id'], $deviceId, [
+                        'cmd_id' => $stopId,
+                        'op' => 'set_colour_cycle',
+                        'reason' => 'preset_recall_stop_cycle',
+                        'group_id' => $groupId,
+                    ]);
+                }
+            }
+        }
+
         $cmdId = Uuid::v4();
         $expiresAt = $ttlMs > 0 ? $now + $ttlMs : null;
         $payloadJson = json_encode([
@@ -293,7 +365,6 @@ final class AdminDeviceController
             'payload' => $payload,
         ], JSON_UNESCAPED_SLASHES);
 
-        $pdo = Database::pdo();
         $ins = $pdo->prepare(
             'INSERT INTO device_command_queue
                 (id, device_id, payload_json, created_at, expires_at, delivered_at, acked_at)
@@ -313,7 +384,7 @@ final class AdminDeviceController
             'op' => $op,
         ]);
 
-        Response::json([
+        $response = [
             'ok' => true,
             'command' => [
                 'id' => $cmdId,
@@ -322,7 +393,12 @@ final class AdminDeviceController
                 'created_at' => $now,
                 'expires_at' => $expiresAt,
             ],
-        ], 201);
+        ];
+        if ($extraCommands !== []) {
+            $response['stopped_cycles'] = $extraCommands;
+        }
+
+        Response::json($response, 201);
     }
 
     private static function routeDeviceId(): string

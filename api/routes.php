@@ -47,6 +47,8 @@ $router->get('/devices/{device_id}/presets', [OwnerDeviceController::class, 'lis
 $router->put('/devices/{device_id}/presets/{slot}', [OwnerDeviceController::class, 'savePreset']);
 $router->patch('/devices/{device_id}/fade', [OwnerDeviceController::class, 'setFade']);
 $router->patch('/devices/{device_id}/channel-names', [OwnerDeviceController::class, 'setChannelNames']);
+$router->put('/devices/{device_id}/colour-groups', [OwnerDeviceController::class, 'putColourGroups']);
+$router->post('/devices/{device_id}/colour-cycle', [OwnerDeviceController::class, 'setColourCycle']);
 $router->patch('/devices/{device_id}', [OwnerDeviceController::class, 'patchDevice']);
 $router->post('/devices/{device_id}/commands', [AdminDeviceController::class, 'enqueueCommand']);
 

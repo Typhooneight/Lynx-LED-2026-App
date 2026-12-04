@@ -19,6 +19,18 @@ export type DeviceSummary = {
   }
 }
 
+export type ColourGroupKind = 'rgb' | 'rgbw'
+export type ColourGroupMode = 'static' | 'cycle'
+
+export type ColourGroup = {
+  id: string
+  kind: ColourGroupKind
+  channels: number[]
+  mode: ColourGroupMode
+  period_ms: number | null
+  palette: number[][] | null
+}
+
 export type DeviceState = {
   master: number
   power_on: boolean
@@ -26,7 +38,7 @@ export type DeviceState = {
   fade_ms: number
   channels: number[]
   channel_names: string[] | null
-  colour_groups: unknown[]
+  colour_groups: ColourGroup[]
   updated_at: number | null
 }
 
@@ -442,12 +454,79 @@ export async function enqueueCommand(
   deviceId: string,
   op: string,
   payload: Record<string, unknown> = {},
-): Promise<CommandResult> {
+): Promise<CommandResult & { stopped_cycles?: Array<{ id: string; group_id: string; mode: string }> }> {
   const res = await apiFetch(`/devices/${encodeURIComponent(deviceId)}/commands`, {
     method: 'POST',
     body: JSON.stringify({ op, payload }),
   })
   return parseJson(res)
+}
+
+export async function putColourGroups(
+  deviceId: string,
+  colourGroups: ColourGroup[],
+): Promise<{
+  ok?: boolean
+  colour_groups?: ColourGroup[]
+  commands?: Array<{ id: string; op: string; group_id: string; mode: string }>
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch(`/devices/${encodeURIComponent(deviceId)}/colour-groups`, {
+    method: 'PUT',
+    body: JSON.stringify({ colour_groups: colourGroups }),
+  })
+  return parseJson(res)
+}
+
+export async function setColourCycle(
+  deviceId: string,
+  input: {
+    group_id: string
+    mode: ColourGroupMode
+    period_ms?: number | null
+    palette?: number[][] | null
+  },
+): Promise<
+  CommandResult & {
+    colour_groups?: ColourGroup[]
+  }
+> {
+  const res = await apiFetch(`/devices/${encodeURIComponent(deviceId)}/colour-cycle`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return parseJson(res)
+}
+
+export function emptyColourGroup(id = 'g1', kind: ColourGroupKind = 'rgb'): ColourGroup {
+  return {
+    id,
+    kind,
+    channels: kind === 'rgb' ? [0, 1, 2] : [0, 1, 2, 3],
+    mode: 'static',
+    period_ms: null,
+    palette: null,
+  }
+}
+
+export function defaultPalette(kind: ColourGroupKind): number[][] {
+  if (kind === 'rgbw') {
+    return [
+      [4095, 0, 0, 0],
+      [0, 4095, 0, 0],
+      [0, 0, 4095, 0],
+      [4095, 4095, 4095, 1024],
+    ]
+  }
+  return [
+    [4095, 0, 0],
+    [0, 4095, 0],
+    [0, 0, 4095],
+    [4095, 4095, 0],
+    [0, 4095, 4095],
+    [4095, 0, 4095],
+  ]
 }
 
 export function emptyChannels(): number[] {
