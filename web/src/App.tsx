@@ -10,6 +10,7 @@ import Claim from './pages/Claim'
 import Home from './pages/Home'
 import Levels from './pages/Levels'
 import Login from './pages/Login'
+import OAuthCallback from './pages/OAuthCallback'
 import Placeholder from './pages/Placeholder'
 import Presets from './pages/Presets'
 import Register from './pages/Register'
@@ -45,6 +46,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/oauth/callback" element={<OAuthCallback />} />
           <Route path="/register" element={<Register />} />
           <Route path="/change-password" element={<ChangePassword />} />
           <Route

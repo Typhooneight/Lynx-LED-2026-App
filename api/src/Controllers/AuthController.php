@@ -3,15 +3,17 @@ declare(strict_types=1);
 
 namespace Lynx\Controllers;
 
+use Lynx\Auth\AppleOAuth;
 use Lynx\Auth\AuthService;
 use Lynx\Auth\BootstrapAdmin;
+use Lynx\Auth\GoogleOAuth;
+use Lynx\Auth\OAuthService;
 use Lynx\Auth\SessionService;
 use Lynx\Request;
 use Lynx\Response;
 
 /**
- * Local email/password auth + bootstrap admin seed.
- * Google / Apple OAuth are deferred stubs.
+ * Local email/password auth + Google / Apple OAuth (gated until configured).
  */
 final class AuthController
 {
@@ -29,7 +31,7 @@ final class AuthController
         Response::json([
             'token' => $result['token'],
             'user' => AuthService::publicUser($result['user']),
-            'oauth' => self::oauthHooks(),
+            'oauth' => OAuthService::providerStatus(),
         ], 201);
     }
 
@@ -53,7 +55,7 @@ final class AuthController
         Response::json([
             'token' => $result['token'],
             'user' => AuthService::publicUser($result['user']),
-            'oauth' => self::oauthHooks(),
+            'oauth' => OAuthService::providerStatus(),
         ]);
     }
 
@@ -77,7 +79,7 @@ final class AuthController
         $auth = AuthService::requireUser(null, true);
         Response::json([
             'user' => AuthService::publicUser($auth['user']),
-            'oauth' => self::oauthHooks(),
+            'oauth' => OAuthService::providerStatus(),
         ]);
     }
 
@@ -117,34 +119,36 @@ final class AuthController
         ]);
     }
 
-    public static function oauthGoogle(): void
+    /** Public: which OAuth providers are configured (SPA login buttons). */
+    public static function oauthStatus(): void
     {
         Response::json([
-            'error' => 'not_implemented',
-            'message' => 'Google OAuth deferred — local email/password auth is active',
-            'provider' => 'google',
-            'hook' => '/api/auth/oauth/google',
-        ], 501);
+            'oauth' => OAuthService::providerStatus(),
+        ]);
+    }
+
+    public static function oauthGoogle(): void
+    {
+        $returnTo = isset($_GET['return_to']) ? (string) $_GET['return_to'] : null;
+        GoogleOAuth::start($returnTo);
+    }
+
+    public static function oauthGoogleCallback(): void
+    {
+        self::ensureDbReady();
+        GoogleOAuth::callback();
     }
 
     public static function oauthApple(): void
     {
-        Response::json([
-            'error' => 'not_implemented',
-            'message' => 'Apple Sign In deferred — local email/password auth is active',
-            'provider' => 'apple',
-            'hook' => '/api/auth/oauth/apple',
-        ], 501);
+        $returnTo = isset($_GET['return_to']) ? (string) $_GET['return_to'] : null;
+        AppleOAuth::start($returnTo);
     }
 
-    /** @return array{google: string, apple: string, status: string} */
-    private static function oauthHooks(): array
+    public static function oauthAppleCallback(): void
     {
-        return [
-            'google' => '/api/auth/oauth/google',
-            'apple' => '/api/auth/oauth/apple',
-            'status' => 'deferred',
-        ];
+        self::ensureDbReady();
+        AppleOAuth::callback();
     }
 
     private static function ensureDbReady(): void

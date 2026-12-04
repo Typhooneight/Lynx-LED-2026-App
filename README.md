@@ -25,7 +25,7 @@ web/                 React + Vite source (base: /lynx_led/)
 
 ---
 
-## Auth (local email/password)
+## Auth (local + Google / Apple OAuth)
 
 | Method | Path | Notes |
 |--------|------|--------|
@@ -35,10 +35,14 @@ web/                 React + Vite source (base: /lynx_led/)
 | GET | `/lynx_led/api/auth/me` | Current user |
 | POST | `/lynx_led/api/auth/change-password` | Clears `must_change_password` |
 | GET/POST | `/lynx_led/api/auth/bootstrap` | Seeds bootstrap admin from `config.local.php` (idempotent) |
-| GET | `/lynx_led/api/auth/oauth/google` | **501** deferred hook |
-| GET | `/lynx_led/api/auth/oauth/apple` | **501** deferred hook |
+| GET | `/lynx_led/api/auth/oauth/status` | Which providers are configured (`enabled`) |
+| GET | `/lynx_led/api/auth/oauth/google` | Start Google OAuth (**501** until `oauth.google.*` set) |
+| GET | `/lynx_led/api/auth/oauth/google/callback` | Google redirect URI |
+| GET | `/lynx_led/api/auth/oauth/apple` | Start Apple Sign In (**501** until `oauth.apple.*` set) |
+| POST | `/lynx_led/api/auth/oauth/apple/callback` | Apple return URL (`form_post`) |
 
-SPA: `/lynx_led/login`, `/register`, `/change-password`. Admin routes require Administrator or Operator; forced password change blocks admin until completed. Passwords are stored with PHP `password_hash` only.
+SPA: `/lynx_led/login`, `/oauth/callback`, `/register`, `/change-password`.  
+OAuth links into `users` + `user_oauth_accounts` (match subject, else email, else create). Secrets only in `config.local.php` / env — see [`docs/oauth-setup.md`](docs/oauth-setup.md). Admin routes require Administrator or Operator; forced password change blocks admin until completed. Passwords are stored with PHP `password_hash` only.
 
 ### Bootstrap admin (PDF seed — not in git)
 
@@ -181,7 +185,7 @@ Admin UI: `/lynx_led/admin/ota`. Companion firmware must HTTPS-pull + verify sha
 | Route | Purpose |
 |-------|---------|
 | `/lynx_led/` | Home |
-| `/lynx_led/login` · `/register` · `/change-password` | Auth |
+| `/lynx_led/login` · `/oauth/callback` · `/register` · `/change-password` | Auth (OAuth buttons when configured) |
 | `/lynx_led/claim?d=&c=&v=1` | Claim QR deep link |
 | `/lynx_led/share?d=&i=&v=1` | Share invite accept |
 | `/lynx_led/levels` | Channel + master controls; save to preset; enqueue cmds |
@@ -193,4 +197,4 @@ Admin UI: `/lynx_led/admin/ota`. Companion firmware must HTTPS-pull + verify sha
 
 ## Next phases
 
-Firmware HTTPS OTA pull + sha256 → Google/Apple OAuth → voice.
+Voice (Google Home / Alexa account linking) after core control is solid.

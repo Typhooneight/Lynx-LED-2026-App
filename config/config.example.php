@@ -44,6 +44,32 @@ return [
         'admin_password' => getenv('LYNX_BOOTSTRAP_ADMIN_PASSWORD') ?: '',
     ],
 
+    // Google OAuth + Apple Sign In — leave empty to keep providers gated (501).
+    // Full setup: docs/oauth-setup.md. Never commit real client secrets or .p8 keys.
+    'oauth' => [
+        // Optional HMAC secret for OAuth CSRF state; auto-derived if empty.
+        'state_secret' => getenv('LYNX_OAUTH_STATE_SECRET') ?: '',
+        'google' => [
+            'enabled' => true,
+            'client_id' => getenv('LYNX_GOOGLE_CLIENT_ID') ?: '',
+            'client_secret' => getenv('LYNX_GOOGLE_CLIENT_SECRET') ?: '',
+            // Defaults to {app_base}/api/auth/oauth/google/callback
+            'redirect_uri' => getenv('LYNX_GOOGLE_REDIRECT_URI') ?: '',
+        ],
+        'apple' => [
+            'enabled' => true,
+            // Services ID (e.g. com.typhooneight.lynxled.web)
+            'client_id' => getenv('LYNX_APPLE_CLIENT_ID') ?: '',
+            'team_id' => getenv('LYNX_APPLE_TEAM_ID') ?: '',
+            'key_id' => getenv('LYNX_APPLE_KEY_ID') ?: '',
+            // Inline PEM (use \n for newlines) OR path relative to repo root / absolute.
+            'private_key' => getenv('LYNX_APPLE_PRIVATE_KEY') ?: '',
+            'private_key_path' => getenv('LYNX_APPLE_PRIVATE_KEY_PATH') ?: '',
+            // Defaults to {app_base}/api/auth/oauth/apple/callback
+            'redirect_uri' => getenv('LYNX_APPLE_REDIRECT_URI') ?: '',
+        ],
+    ],
+
     // Heartbeat TTL (ms) — missed state POST → offline (see HTTP API doc).
     'device_heartbeat_ttl_ms' => 90_000,
 

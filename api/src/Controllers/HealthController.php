@@ -24,7 +24,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.7.0-colour-cycle',
+            'version' => '0.8.0-oauth',
             'app_base' => Config::get('app_base'),
             'db' => [
                 'name_set' => $dbName !== '',
@@ -33,7 +33,7 @@ final class HealthController
             ],
             'auth' => [
                 'local' => true,
-                'oauth' => ['google' => 'deferred', 'apple' => 'deferred'],
+                'oauth' => \Lynx\Auth\OAuthService::providerStatus(),
                 'device' => 'bearer+x-device-id',
             ],
             'device_api' => [

@@ -10,10 +10,20 @@ export type User = {
   last_login_at?: number | null
 }
 
+export type OAuthProviderStatus = {
+  enabled: boolean
+  url: string
+}
+
+export type OAuthProviders = {
+  google: OAuthProviderStatus
+  apple: OAuthProviderStatus
+}
+
 export type AuthResponse = {
   token?: string
   user?: User
   error?: string
   message?: string
-  oauth?: { google: string; apple: string; status: string }
+  oauth?: OAuthProviders
 }

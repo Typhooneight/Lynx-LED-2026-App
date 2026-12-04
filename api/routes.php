@@ -23,9 +23,13 @@ $router->post('/auth/change-password', [AuthController::class, 'changePassword']
 $router->get('/auth/bootstrap', [AuthController::class, 'bootstrapStatus']);
 $router->post('/auth/bootstrap', [AuthController::class, 'bootstrapStatus']);
 
-// OAuth hooks (deferred)
+// Google / Apple OAuth (501 until credentials in config.local.php)
+$router->get('/auth/oauth/status', [AuthController::class, 'oauthStatus']);
 $router->get('/auth/oauth/google', [AuthController::class, 'oauthGoogle']);
+$router->get('/auth/oauth/google/callback', [AuthController::class, 'oauthGoogleCallback']);
 $router->get('/auth/oauth/apple', [AuthController::class, 'oauthApple']);
+$router->post('/auth/oauth/apple/callback', [AuthController::class, 'oauthAppleCallback']);
+$router->get('/auth/oauth/apple/callback', [AuthController::class, 'oauthAppleCallback']);
 
 // MQTT-style HTTPS device API (not a broker)
 $router->post('/device/state', [DeviceController::class, 'state']);

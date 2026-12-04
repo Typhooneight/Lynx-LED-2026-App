@@ -1,7 +1,9 @@
-import type { AuthResponse, User } from './types'
+import type { AuthResponse, OAuthProviders, User } from './types'
 
 const TOKEN_KEY = 'lynx_session_token'
 const API = '/lynx_led/api'
+
+export type { OAuthProviders }
 
 export function getStoredToken(): string | null {
   try {
@@ -106,4 +108,15 @@ export async function changePassword(
 
 export function isStaff(user: User | null | undefined): boolean {
   return user?.role === 'administrator' || user?.role === 'operator'
+}
+
+export async function fetchOAuthStatus(): Promise<OAuthProviders | null> {
+  try {
+    const res = await fetch(`${API}/auth/oauth/status`, { method: 'GET' })
+    if (!res.ok) return null
+    const body = (await res.json()) as { oauth?: OAuthProviders }
+    return body.oauth ?? null
+  } catch {
+    return null
+  }
 }
