@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   deactivateOtaTarget,
+  listFirmwareReleases,
   listInventory,
   listOtaTargets,
   nudgeOtaTarget,
   setOtaTarget,
+  type FirmwareRelease,
   type InventoryDevice,
   type OtaTarget,
 } from '../api/devices'
@@ -18,17 +20,50 @@ function fmtTs(ms: number | null | undefined): string {
   }
 }
 
+function versionFromTag(tag: string): string {
+  return tag.replace(/^v/i, '')
+}
+
+/** Prefer newest non-prerelease; fall back to newest including prerelease. */
+function pickLatestRelease(releases: FirmwareRelease[]): FirmwareRelease | null {
+  if (releases.length === 0) return null
+  const stable = releases.find((r) => !r.prerelease)
+  return stable ?? releases[0]
+}
+
+function applyReleaseFields(
+  release: FirmwareRelease,
+  setters: {
+    setReleaseTag: (v: string) => void
+    setVersion: (v: string) => void
+    setManifestUrl: (v: string) => void
+    setArtifactUrl: (v: string) => void
+    setMinHw: (v: string) => void
+  },
+): void {
+  setters.setReleaseTag(release.tag)
+  setters.setVersion(versionFromTag(release.tag))
+  setters.setManifestUrl(release.manifest?.url ?? '')
+  setters.setArtifactUrl(release.bin.url)
+  // min_hw usually comes from manifest resolve on the server; leave blank unless already set.
+}
+
 export default function AdminOta() {
   const [fleet, setFleet] = useState<OtaTarget | null>(null)
   const [devicePins, setDevicePins] = useState<OtaTarget[]>([])
   const [devices, setDevices] = useState<InventoryDevice[]>([])
+  const [releases, setReleases] = useState<FirmwareRelease[]>([])
+  const [repo, setRepo] = useState('')
+  const [releaseWarning, setReleaseWarning] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [releasesLoading, setReleasesLoading] = useState(true)
   const [busy, setBusy] = useState(false)
 
   const [scope, setScope] = useState<'fleet' | 'device'>('fleet')
   const [deviceId, setDeviceId] = useState('')
+  const [selectedTag, setSelectedTag] = useState('')
   const [releaseTag, setReleaseTag] = useState('')
   const [version, setVersion] = useState('')
   const [manifestUrl, setManifestUrl] = useState('')
@@ -36,6 +71,42 @@ export default function AdminOta() {
   const [sha256, setSha256] = useState('')
   const [minHw, setMinHw] = useState('')
   const [nudge, setNudge] = useState(true)
+  const [showAdvanced, setShowAdvanced] = useState(false)
+
+  const applySelected = useCallback((release: FirmwareRelease) => {
+    setSelectedTag(release.tag)
+    applyReleaseFields(release, {
+      setReleaseTag,
+      setVersion,
+      setManifestUrl,
+      setArtifactUrl,
+      setMinHw,
+    })
+    setSha256('')
+  }, [])
+
+  const loadReleases = useCallback(async () => {
+    setReleasesLoading(true)
+    setReleaseWarning(null)
+    try {
+      const res = await listFirmwareReleases()
+      if (res.error) {
+        setReleaseWarning(res.message ?? res.error)
+        setReleases([])
+        setRepo(res.repo || '')
+        return
+      }
+      setRepo(res.repo)
+      setReleases(res.releases)
+      setReleaseWarning(res.warning ?? null)
+      const latest = pickLatestRelease(res.releases)
+      if (latest) {
+        applySelected(latest)
+      }
+    } finally {
+      setReleasesLoading(false)
+    }
+  }, [applySelected])
 
   const refresh = useCallback(async () => {
     setError(null)
@@ -56,7 +127,16 @@ export default function AdminOta() {
 
   useEffect(() => {
     void refresh()
-  }, [refresh])
+    void loadReleases()
+  }, [refresh, loadReleases])
+
+  function onSelectRelease(tag: string) {
+    setSelectedTag(tag)
+    const release = releases.find((r) => r.tag === tag)
+    if (release) {
+      applySelected(release)
+    }
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -128,14 +208,15 @@ export default function AdminOta() {
   const claimable = devices.filter(
     (d) => !['revoked', 'retired', 'pre_provisioned'].includes(d.status),
   )
+  const selected = releases.find((r) => r.tag === selectedTag) ?? null
 
   return (
     <section className="page">
       <h1>OTA targets</h1>
       <p className="lede">
         Point the fleet or a single device at a GitHub Release (
-        <code>.bin</code> + <code>manifest.json</code>). Setting a target enqueues{' '}
-        <code>ota_nudge</code> unless you uncheck nudge.
+        <code>.bin</code> + <code>manifest.json</code>). The form scans{' '}
+        {repo ? <code>{repo}</code> : 'the firmware repo'} and pre-selects the latest version.
       </p>
 
       {loading ? <p className="muted-note">Loading…</p> : null}
@@ -229,7 +310,7 @@ export default function AdminOta() {
         ))}
       </div>
 
-      <form className="auth-form ota-form" onSubmit={onSubmit}>
+      <form className="auth-form ota-form" onSubmit={(e) => void onSubmit(e)}>
         <h2 className="subhead">Set target</h2>
 
         <label>
@@ -264,66 +345,162 @@ export default function AdminOta() {
         ) : null}
 
         <label>
-          Release tag
-          <input
-            type="text"
-            value={releaseTag}
-            onChange={(e) => setReleaseTag(e.target.value)}
-            placeholder="v1.2.3"
-            required
-          />
+          Firmware version (from GitHub)
+          <select
+            value={selectedTag}
+            onChange={(e) => onSelectRelease(e.target.value)}
+            disabled={releasesLoading || releases.length === 0}
+            required={releases.length > 0}
+          >
+            {releasesLoading ? (
+              <option value="">Scanning GitHub releases…</option>
+            ) : releases.length === 0 ? (
+              <option value="">No releases with lynx-led-esp8266-*.bin found</option>
+            ) : (
+              releases.map((r) => (
+                <option key={r.tag} value={r.tag}>
+                  {r.tag}
+                  {r.prerelease ? ' (pre)' : ''}
+                  {r.bin?.name ? ` — ${r.bin.name}` : ''}
+                  {r.published_at ? ` · ${new Date(r.published_at).toLocaleDateString()}` : ''}
+                </option>
+              ))
+            )}
+          </select>
         </label>
 
-        <label>
-          Version (optional if same as tag without v)
+        <div className="control-actions">
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={releasesLoading || busy}
+            onClick={() => void loadReleases()}
+          >
+            {releasesLoading ? 'Scanning…' : 'Rescan GitHub'}
+          </button>
+          {selected ? (
+            <span className="muted-note">
+              Latest pick: <code>{selected.tag}</code>
+              {selected.manifest ? ' · manifest found' : ' · no manifest.json asset'}
+            </span>
+          ) : null}
+        </div>
+
+        {releaseWarning ? <p className="form-error">{releaseWarning}</p> : null}
+
+        <label className="ota-check">
           <input
-            type="text"
-            value={version}
-            onChange={(e) => setVersion(e.target.value)}
-            placeholder="1.2.3"
+            type="checkbox"
+            checked={showAdvanced}
+            onChange={(e) => setShowAdvanced(e.target.checked)}
           />
+          Show advanced fields (URLs / sha256)
         </label>
 
-        <label>
-          Manifest URL (https)
-          <input
-            type="url"
-            value={manifestUrl}
-            onChange={(e) => setManifestUrl(e.target.value)}
-            placeholder="https://github.com/…/releases/download/v1.2.3/manifest.json"
-          />
-        </label>
+        {showAdvanced || releases.length === 0 ? (
+          <>
+            <label>
+              Release tag
+              <input
+                type="text"
+                value={releaseTag}
+                onChange={(e) => setReleaseTag(e.target.value)}
+                placeholder="v1.2.3"
+                required
+              />
+            </label>
 
-        <label>
-          Artifact URL (https .bin) — optional if manifest resolves
-          <input
-            type="url"
-            value={artifactUrl}
-            onChange={(e) => setArtifactUrl(e.target.value)}
-            placeholder="https://github.com/…/lynx-led-esp8266-v1.2.3.bin"
-          />
-        </label>
+            <label>
+              Version (optional if same as tag without v)
+              <input
+                type="text"
+                value={version}
+                onChange={(e) => setVersion(e.target.value)}
+                placeholder="1.2.3"
+              />
+            </label>
 
-        <label>
-          SHA-256 — optional if manifest resolves
-          <input
-            type="text"
-            value={sha256}
-            onChange={(e) => setSha256(e.target.value)}
-            placeholder="64 hex chars"
-            pattern="[a-fA-F0-9]{64}"
-          />
-        </label>
+            <label>
+              Manifest URL (https)
+              <input
+                type="url"
+                value={manifestUrl}
+                onChange={(e) => setManifestUrl(e.target.value)}
+                placeholder="https://github.com/…/releases/download/v1.2.3/manifest.json"
+              />
+            </label>
 
-        <label>
-          Min hardware (optional)
-          <input
-            type="text"
-            value={minHw}
-            onChange={(e) => setMinHw(e.target.value)}
-            placeholder="esp8266-pwm-v1"
-          />
-        </label>
+            <label>
+              Artifact URL (https .bin) — optional if manifest resolves
+              <input
+                type="url"
+                value={artifactUrl}
+                onChange={(e) => setArtifactUrl(e.target.value)}
+                placeholder="https://github.com/…/lynx-led-esp8266-v1.2.3.bin"
+              />
+            </label>
+
+            <label>
+              SHA-256 — optional if manifest resolves
+              <input
+                type="text"
+                value={sha256}
+                onChange={(e) => setSha256(e.target.value)}
+                placeholder="64 hex chars"
+                pattern="[a-fA-F0-9]{64}"
+              />
+            </label>
+
+            <label>
+              Min hardware (optional)
+              <input
+                type="text"
+                value={minHw}
+                onChange={(e) => setMinHw(e.target.value)}
+                placeholder="esp8266-pwm-v1"
+              />
+            </label>
+          </>
+        ) : (
+          <dl className="kv-list">
+            <div>
+              <dt>Release tag</dt>
+              <dd>
+                <code>{releaseTag || '—'}</code>
+              </dd>
+            </div>
+            <div>
+              <dt>Version</dt>
+              <dd>
+                <code>{version || '—'}</code>
+              </dd>
+            </div>
+            <div>
+              <dt>Manifest</dt>
+              <dd className="ota-url">
+                {manifestUrl ? (
+                  <a href={manifestUrl} target="_blank" rel="noreferrer">
+                    {manifestUrl}
+                  </a>
+                ) : (
+                  <span className="muted-note">Not attached on this release</span>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Binary</dt>
+              <dd className="ota-url">
+                {artifactUrl ? (
+                  <a href={artifactUrl} target="_blank" rel="noreferrer">
+                    {artifactUrl}
+                  </a>
+                ) : (
+                  '—'
+                )}
+              </dd>
+            </div>
+          </dl>
+        )}
 
         <label className="ota-check">
           <input
@@ -334,7 +511,11 @@ export default function AdminOta() {
           Enqueue <code>ota_nudge</code> now
         </label>
 
-        <button type="submit" className="btn-primary" disabled={busy}>
+        <button
+          type="submit"
+          className="btn-primary"
+          disabled={busy || (!releaseTag.trim() && releases.length === 0)}
+        >
           {busy ? 'Saving…' : 'Save OTA target'}
         </button>
       </form>
@@ -342,7 +523,8 @@ export default function AdminOta() {
       <p className="muted-note ota-doc-hint">
         Asset layout: repo <code>docs/ota-github-releases.md</code> —{' '}
         <code>lynx-led-esp8266-vX.Y.Z.bin</code> + <code>manifest.json</code> (
-        version, sha256, url, min_hw).
+        version, sha256, url, min_hw). Server resolves sha256/min_hw from the manifest when
+        omitted.
       </p>
     </section>
   )
