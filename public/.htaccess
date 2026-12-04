@@ -1,6 +1,9 @@
 # Lynx LED — Ace Host / Apache under /lynx_led
 # SPA fallback for client routes; API stays under /api/
 
+# PWA manifest MIME (Chrome installability)
+AddType application/manifest+json .webmanifest
+
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /lynx_led/

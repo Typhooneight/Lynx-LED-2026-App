@@ -111,6 +111,7 @@ cd web && npm ci && npm run build
 - Health: `https://www.typhooneight.com/lynx_led/api/health` (`auth.local: true`)
 - Bootstrap: `…/api/auth/bootstrap` → `seeded: true`
 - Login as bootstrap admin → change password → `/admin`
+- PWA: `/lynx_led/manifest.webmanifest` + icons; first visit shows dismissible Add to Home Screen guidance (Safari Share → Add to Home Screen; Chrome Install / Add to Home screen)
 
 ---
 
