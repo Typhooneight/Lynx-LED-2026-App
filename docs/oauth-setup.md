@@ -97,13 +97,15 @@ Merge into the existing file — **do not** wipe DB or bootstrap keys.
     ],
     'apple' => [
         'enabled' => true,
-        'client_id' => 'com.typhooneight.lynxled.web', // Services ID
+        'client_id' => 'com.typhooneight.lynxled', // Services ID (web)
         'team_id' => 'XXXXXXXXXX',
         'key_id' => 'YYYYYYYYYY',
         // Prefer a file outside public_html:
         'private_key_path' => '/home/typhoone/lynx-led-2026-app/config/AuthKey_YYYYYYYYYY.p8',
         // Or inline PEM with escaped newlines (still never commit):
         // 'private_key' => "-----BEGIN PRIVATE KEY-----\\n…\\n-----END PRIVATE KEY-----\\n",
+        // Native Lynx Devices iOS (identity_token aud = App ID / bundle id)
+        'ios_bundle_id' => 'com.typhooneight.lynxdevices',
     ],
 ],
 ```
@@ -117,18 +119,47 @@ Optional: `oauth.state_secret` / `LYNX_OAUTH_STATE_SECRET` for CSRF state HMAC (
 
 ---
 
+## C. Native iOS — Lynx Devices (`com.typhooneight.lynxdevices`)
+
+Web OAuth uses the **Services ID**. Native Sign in with Apple uses the **App ID / bundle ID** as `aud` on the identity token.
+
+1. **Identifiers → App IDs → (+)** (or edit existing)
+   - Bundle ID: **`com.typhooneight.lynxdevices`** (exact match to the iOS app)
+   - Enable capability **Sign In with Apple** → Save
+2. In Xcode / entitlements the app already declares Sign In with Apple for that bundle ID (Team **`4GQ5ZNT242`**).
+3. Ace Host `config.local.php` — add (or confirm):
+   ```php
+   'ios_bundle_id' => 'com.typhooneight.lynxdevices',
+   ```
+   Redeploy is **not** required for this key if you only edit `config.local.php` on the server (leave other keys alone).
+4. iOS app calls:
+   `POST /lynx_led/api/auth/oauth/apple/native`  
+   Body: `{ "identity_token": "<JWT>", "email": optional, "full_name": optional }`  
+   Response: `{ "token", "user" }` (same shape as email login).
+
+**Do not** put the iOS bundle ID in the Services ID Return URL list — that is web-only.  
+**Do** enable Sign In with Apple on **both** the primary App ID used by the Services ID (web) **and** `com.typhooneight.lynxdevices` (native).
+
+### Simulator “Apple Account Verification” prompt
+
+The system sheet asking for `appleid@…` password is **Settings → Apple ID** re-auth on the simulator, **not** the Lynx Devices OAuth button. Fix by signing into an Apple ID under Simulator Settings, or test Sign in with Apple on a **physical iPhone**. Email/password login is unaffected.
+
+---
+
 ## How the app behaves
 
 | Condition | Behavior |
 |-----------|----------|
 | Secrets missing | `GET /api/auth/oauth/status` → `enabled: false`; start URLs **501**; SPA hides buttons |
 | Secrets present | SPA shows **Continue with Google / Apple**; real redirect → provider → callback → session |
+| Native iOS | `POST /api/auth/oauth/apple/native` with Apple identity token → session JSON |
 | Account linking | Match `user_oauth_accounts (provider, provider_subject)`; else link by verified email; else create OAuth-only `users` row (`password_hash` null) |
 
 Redirect URIs used by PHP (defaults):
 
 - Google: `{app_base}/api/auth/oauth/google/callback`
-- Apple: `{app_base}/api/auth/oauth/apple/callback` (Apple **form_post**)
+- Apple web: `{app_base}/api/auth/oauth/apple/callback` (Apple **form_post**)
+- Apple native: `{app_base}/api/auth/oauth/apple/native` (JSON POST — no redirect)
 
 SPA finish URL: `{app_base}/oauth/callback?token=…`
 
@@ -139,6 +170,7 @@ SPA finish URL: `{app_base}/oauth/callback?token=…`
 1. `GET /lynx_led/api/health` → `auth.oauth.google.enabled` / `apple.enabled` true when configured  
 2. `GET /lynx_led/api/auth/oauth/status` → same  
 3. Open `/lynx_led/login` → buttons visible → complete one provider → land signed in  
-4. Confirm row in `user_oauth_accounts` and session cookie / Bearer token  
+4. iOS: Sign in with Apple → `POST …/apple/native` → home screen  
+5. Confirm row in `user_oauth_accounts` and session cookie / Bearer token  
 
 Without credentials, only step 1–2 with `enabled: false` and 501 on start URLs is expected.

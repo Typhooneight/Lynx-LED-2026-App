@@ -151,6 +151,24 @@ final class AuthController
         AppleOAuth::callback();
     }
 
+    /**
+     * Native iOS Sign in with Apple — POST identity_token, get session JSON.
+     * Distinct from web form_post callback (SPA redirect).
+     */
+    public static function oauthAppleNative(): void
+    {
+        self::ensureDbReady();
+        BootstrapAdmin::ensure();
+
+        $body = Request::jsonBody();
+        $result = AppleOAuth::nativeLogin($body);
+        Response::json([
+            'token' => $result['token'],
+            'user' => $result['user'],
+            'oauth' => OAuthService::providerStatus(),
+        ]);
+    }
+
     private static function ensureDbReady(): void
     {
         try {
