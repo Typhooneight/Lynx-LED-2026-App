@@ -32,6 +32,8 @@ return [
             'enabled' => true,
             'client_id' => '',
             'client_secret' => '',
+            // Native iOS OAuth client ID (optional when app uses serverClientID = web client_id)
+            // 'ios_client_id' => '….apps.googleusercontent.com',
         ],
         'apple' => [
             'enabled' => true,

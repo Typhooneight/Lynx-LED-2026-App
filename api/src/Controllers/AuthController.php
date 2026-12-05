@@ -169,6 +169,24 @@ final class AuthController
         ]);
     }
 
+    /**
+     * Native iOS Google Sign-In — POST id_token, get session JSON.
+     * Distinct from web redirect callback (SPA).
+     */
+    public static function oauthGoogleNative(): void
+    {
+        self::ensureDbReady();
+        BootstrapAdmin::ensure();
+
+        $body = Request::jsonBody();
+        $result = GoogleOAuth::nativeLogin($body);
+        Response::json([
+            'token' => $result['token'],
+            'user' => $result['user'],
+            'oauth' => OAuthService::providerStatus(),
+        ]);
+    }
+
     private static function ensureDbReady(): void
     {
         try {
