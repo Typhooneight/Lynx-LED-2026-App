@@ -31,6 +31,11 @@ final class Router
         $this->map('PATCH', $path, $handler);
     }
 
+    public function delete(string $path, callable $handler): void
+    {
+        $this->map('DELETE', $path, $handler);
+    }
+
     public function map(string $method, string $path, callable $handler): void
     {
         $method = strtoupper($method);

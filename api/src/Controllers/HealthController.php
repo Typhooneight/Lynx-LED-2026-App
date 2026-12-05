@@ -24,7 +24,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.11.0-ota-github-picker',
+            'version' => '0.12.0-home-locations',
             'app_base' => Config::get('app_base'),
             'db' => [
                 'name_set' => $dbName !== '',
@@ -43,6 +43,9 @@ final class HealthController
                 'lwt' => 'POST /api/device/lwt',
             ],
             'owner_api' => [
+                'home' => 'GET|PUT /api/home',
+                'home_locations' => 'GET|POST /api/home/locations',
+                'home_location' => 'PATCH|DELETE /api/home/locations/{id}',
                 'devices' => 'GET /api/devices',
                 'state' => 'GET /api/devices/{id}/state',
                 'presets' => 'GET /api/devices/{id}/presets',
