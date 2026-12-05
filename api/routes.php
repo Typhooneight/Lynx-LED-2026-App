@@ -8,6 +8,7 @@ use Lynx\Controllers\AuthController;
 use Lynx\Controllers\ClaimShareController;
 use Lynx\Controllers\DeviceController;
 use Lynx\Controllers\HealthController;
+use Lynx\Controllers\HomeController;
 use Lynx\Controllers\OwnerDeviceController;
 use Lynx\Router;
 
@@ -44,6 +45,14 @@ $router->post('/devices/{device_id}/shares', [ClaimShareController::class, 'crea
 $router->get('/devices/{device_id}/shares', [ClaimShareController::class, 'listShares']);
 $router->post('/devices/{device_id}/shares/accept', [ClaimShareController::class, 'acceptShare']);
 $router->post('/devices/{device_id}/shares/revoke', [ClaimShareController::class, 'revokeShare']);
+
+// Home profile + locations (session)
+$router->get('/home', [HomeController::class, 'getHome']);
+$router->put('/home', [HomeController::class, 'putHome']);
+$router->get('/home/locations', [HomeController::class, 'listLocations']);
+$router->post('/home/locations', [HomeController::class, 'createLocation']);
+$router->patch('/home/locations/{location_id}', [HomeController::class, 'patchLocation']);
+$router->delete('/home/locations/{location_id}', [HomeController::class, 'deleteLocation']);
 
 // Session owner / share — list, state, presets, fade, settings, commands
 $router->get('/devices', [OwnerDeviceController::class, 'listMine']);

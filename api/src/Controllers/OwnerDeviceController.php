@@ -28,6 +28,7 @@ final class OwnerDeviceController
     {
         self::ensureDb();
         SchemaPatch::ensureDeviceDisplayName();
+        SchemaPatch::ensureHomeLocations();
         $auth = AuthService::requireUser(null, false);
         $pdo = Database::pdo();
         $userId = (string) $auth['user']['id'];
@@ -36,7 +37,7 @@ final class OwnerDeviceController
 
         if ($isStaff) {
             $stmt = $pdo->prepare(
-                "SELECT d.id, d.serial, d.display_name, d.status, d.owner_user_id, d.firmware_version,
+                "SELECT d.id, d.serial, d.display_name, d.location_id, d.status, d.owner_user_id, d.firmware_version,
                         d.last_seen_at, d.notes, d.hw_revision,
                         s.master_level, s.power_on, s.active_preset, s.fade_ms, s.updated_at AS state_updated_at,
                         CASE
@@ -57,7 +58,7 @@ final class OwnerDeviceController
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } else {
             $stmt = $pdo->prepare(
-                "SELECT d.id, d.serial, d.display_name, d.status, d.owner_user_id, d.firmware_version,
+                "SELECT d.id, d.serial, d.display_name, d.location_id, d.status, d.owner_user_id, d.firmware_version,
                         d.last_seen_at, d.notes, d.hw_revision,
                         s.master_level, s.power_on, s.active_preset, s.fade_ms, s.updated_at AS state_updated_at,
                         CASE WHEN d.owner_user_id = :uid THEN 'owner' ELSE 'shared' END AS access
@@ -624,52 +625,97 @@ final class OwnerDeviceController
 
     /**
      * PATCH /api/devices/{device_id}
-     * Owner rename (display_name). Does not change serial.
+     * Owner rename (display_name) and/or location_id assignment. Does not change serial.
      */
     public static function patchDevice(): void
     {
         self::ensureDb();
         SchemaPatch::ensureDeviceDisplayName();
+        SchemaPatch::ensureHomeLocations();
         $deviceId = self::routeDeviceId();
         $ctx = DeviceAccess::requireOwnerOrAdmin($deviceId);
         $body = Request::jsonBody();
 
-        if (!array_key_exists('display_name', $body)) {
-            Response::error('invalid_body', 'display_name is required', 400);
+        $hasName = array_key_exists('display_name', $body);
+        $hasLocation = array_key_exists('location_id', $body);
+        if (!$hasName && !$hasLocation) {
+            Response::error('invalid_body', 'display_name and/or location_id is required', 400);
         }
 
-        $name = $body['display_name'];
-        if ($name !== null && !is_string($name)) {
-            Response::error('invalid_body', 'display_name must be a string or null', 400);
+        $pdo = Database::pdo();
+        $sets = [];
+        $params = [':id' => $deviceId];
+        $displayName = $ctx['device']['display_name'] ?? null;
+        $locationId = $ctx['device']['location_id'] ?? null;
+
+        if ($hasName) {
+            $name = $body['display_name'];
+            if ($name !== null && !is_string($name)) {
+                Response::error('invalid_body', 'display_name must be a string or null', 400);
+            }
+            $displayName = $name === null ? null : trim($name);
+            if ($displayName === '') {
+                $displayName = null;
+            }
+            if ($displayName !== null && strlen($displayName) > 128) {
+                Response::error('invalid_body', 'display_name must be 128 characters or fewer', 400);
+            }
+            $sets[] = 'display_name = :display_name';
+            $params[':display_name'] = $displayName;
         }
-        $displayName = $name === null ? null : trim($name);
-        if ($displayName === '') {
-            $displayName = null;
-        }
-        if ($displayName !== null && strlen($displayName) > 128) {
-            Response::error('invalid_body', 'display_name must be 128 characters or fewer', 400);
+
+        if ($hasLocation) {
+            $loc = $body['location_id'];
+            if ($loc !== null && !is_string($loc)) {
+                Response::error('invalid_body', 'location_id must be a UUID string or null', 400);
+            }
+            if ($loc === null || trim((string) $loc) === '') {
+                $locationId = null;
+            } else {
+                $locationId = strtolower(trim((string) $loc));
+                if (!preg_match('/^[0-9a-f-]{36}$/', $locationId)) {
+                    Response::error('invalid_body', 'location_id must be a UUID or null', 400);
+                }
+                $ownerId = (string) ($ctx['device']['owner_user_id'] ?? $ctx['auth']['user']['id']);
+                $check = $pdo->prepare(
+                    'SELECT id FROM home_locations WHERE id = :id AND user_id = :user_id LIMIT 1'
+                );
+                $check->execute([
+                    ':id' => $locationId,
+                    ':user_id' => $ownerId,
+                ]);
+                if ($check->fetchColumn() === false) {
+                    Response::error('not_found', 'Location not found for this home', 404);
+                }
+            }
+            $sets[] = 'location_id = :location_id';
+            $params[':location_id'] = $locationId;
         }
 
         $now = self::nowMs();
-        $pdo = Database::pdo();
-        $upd = $pdo->prepare(
-            'UPDATE devices SET display_name = :display_name, updated_at = :updated_at WHERE id = :id'
-        );
-        $upd->execute([
-            ':display_name' => $displayName,
-            ':updated_at' => $now,
-            ':id' => $deviceId,
-        ]);
+        $sets[] = 'updated_at = :updated_at';
+        $params[':updated_at'] = $now;
+        $sql = 'UPDATE devices SET ' . implode(', ', $sets) . ' WHERE id = :id';
+        $upd = $pdo->prepare($sql);
+        $upd->execute($params);
 
-        Activity::log('device.renamed', $ctx['auth']['user']['id'], $deviceId, [
-            'display_name' => $displayName,
-        ]);
+        if ($hasName) {
+            Activity::log('device.renamed', $ctx['auth']['user']['id'], $deviceId, [
+                'display_name' => $displayName,
+            ]);
+        }
+        if ($hasLocation) {
+            Activity::log('device.location_assigned', $ctx['auth']['user']['id'], $deviceId, [
+                'location_id' => $locationId,
+            ]);
+        }
 
         Response::json([
             'ok' => true,
             'device_id' => $deviceId,
             'serial' => $ctx['device']['serial'],
-            'display_name' => $displayName,
+            'display_name' => $hasName ? $displayName : ($ctx['device']['display_name'] ?? null),
+            'location_id' => $hasLocation ? $locationId : ($ctx['device']['location_id'] ?? null),
         ]);
     }
 
@@ -680,6 +726,9 @@ final class OwnerDeviceController
             'id' => strtolower((string) $row['id']),
             'serial' => $row['serial'],
             'display_name' => $row['display_name'] ?? null,
+            'location_id' => isset($row['location_id']) && $row['location_id'] !== null
+                ? strtolower((string) $row['location_id'])
+                : null,
             'status' => $row['status'],
             'access' => $row['access'],
             'firmware_version' => $row['firmware_version'],
