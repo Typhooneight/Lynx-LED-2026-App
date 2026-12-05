@@ -32,6 +32,8 @@ $router->get('/auth/oauth/google/callback', [AuthController::class, 'oauthGoogle
 $router->get('/auth/oauth/apple', [AuthController::class, 'oauthApple']);
 $router->post('/auth/oauth/apple/callback', [AuthController::class, 'oauthAppleCallback']);
 $router->get('/auth/oauth/apple/callback', [AuthController::class, 'oauthAppleCallback']);
+// Native iOS Sign in with Apple (identity_token → session JSON)
+$router->post('/auth/oauth/apple/native', [AuthController::class, 'oauthAppleNative']);
 
 // MQTT-style HTTPS device API (not a broker)
 $router->post('/device/state', [DeviceController::class, 'state']);

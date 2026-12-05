@@ -176,12 +176,150 @@ final class AppleOAuth
     }
 
     /**
+     * Native iOS Sign in with Apple: verify identity_token (aud = app bundle id)
+     * and return a session token + public user (JSON, not SPA redirect).
+     *
+     * Body: identity_token (required), authorization_code (optional),
+     * email / full_name (optional — Apple only sends name on first authorize).
+     *
+     * @return array{token: string, user: array<string, mixed>}
+     */
+    public static function nativeLogin(array $body): array
+    {
+        if (!OAuthService::appleConfigured()) {
+            Response::json([
+                'error' => 'oauth_not_configured',
+                'message' => 'Apple Sign In is not configured. Add oauth.apple.* to config.local.php.',
+                'provider' => 'apple',
+                'enabled' => false,
+            ], 501);
+        }
+
+        $idToken = trim((string) ($body['identity_token'] ?? $body['id_token'] ?? ''));
+        if ($idToken === '') {
+            Response::error('missing_identity_token', 'identity_token is required', 400);
+        }
+
+        $claims = self::verifyIdToken($idToken, self::allowedAudiences(true));
+        if ($claims === null || empty($claims['sub'])) {
+            Response::error(
+                'id_token_invalid',
+                'Could not verify Apple identity token. Ensure App ID Sign In with Apple is enabled and oauth.apple.ios_bundle_id matches the app bundle id.',
+                401
+            );
+        }
+
+        $email = isset($claims['email']) ? (string) $claims['email'] : null;
+        if ($email === null || $email === '') {
+            $email = isset($body['email']) ? (string) $body['email'] : null;
+        }
+
+        $emailVerified = false;
+        if (isset($claims['email_verified'])) {
+            $emailVerified = $claims['email_verified'] === true
+                || $claims['email_verified'] === 'true'
+                || $claims['email_verified'] === 1;
+        }
+
+        $displayName = self::displayNameFromNativeBody($body);
+
+        try {
+            $token = OAuthService::loginOrLink([
+                'provider' => 'apple',
+                'subject' => (string) $claims['sub'],
+                'email' => $email,
+                'email_verified' => $emailVerified,
+                'display_name' => $displayName,
+            ]);
+        } catch (\Throwable $e) {
+            Response::error('login_failed', 'Could not complete Apple sign-in', 500);
+        }
+
+        $resolved = SessionService::resolve($token);
+        if ($resolved === null) {
+            Response::error('login_failed', 'Session missing after Apple sign-in', 500);
+        }
+
+        return [
+            'token' => $token,
+            'user' => AuthService::publicUser($resolved['user']),
+        ];
+    }
+
+    /**
+     * Audiences Apple may put in id_token aud:
+     * - Services ID (web OAuth)
+     * - iOS app bundle id(s) for native Sign in with Apple
+     *
+     * @return list<string>
+     */
+    public static function allowedAudiences(bool $preferNative = false): array
+    {
+        $ids = [];
+        $web = trim((string) Config::get('oauth.apple.client_id', ''));
+        if ($web !== '') {
+            $ids[] = $web;
+        }
+
+        $ios = trim((string) Config::get('oauth.apple.ios_bundle_id', ''));
+        if ($ios === '') {
+            $ios = 'com.typhooneight.lynxdevices';
+        }
+        $ids[] = $ios;
+
+        $extra = Config::get('oauth.apple.native_client_ids', []);
+        if (is_array($extra)) {
+            foreach ($extra as $id) {
+                if (is_string($id) && trim($id) !== '') {
+                    $ids[] = trim($id);
+                }
+            }
+        } elseif (is_string($extra) && trim($extra) !== '') {
+            foreach (explode(',', $extra) as $id) {
+                $id = trim($id);
+                if ($id !== '') {
+                    $ids[] = $id;
+                }
+            }
+        }
+
+        $ids = array_values(array_unique($ids));
+        if ($preferNative && $ios !== '') {
+            // Put iOS bundle first for clearer logs; verification accepts any.
+            $ids = array_values(array_unique(array_merge([$ios], $ids)));
+        }
+        return $ids;
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     */
+    private static function displayNameFromNativeBody(array $body): ?string
+    {
+        if (isset($body['full_name']) && is_array($body['full_name'])) {
+            $parts = array_filter([
+                $body['full_name']['givenName'] ?? $body['full_name']['given_name'] ?? null,
+                $body['full_name']['familyName'] ?? $body['full_name']['family_name'] ?? null,
+            ], static fn ($v) => is_string($v) && trim($v) !== '');
+            if ($parts !== []) {
+                return trim(implode(' ', $parts));
+            }
+        }
+        if (isset($body['display_name']) && is_string($body['display_name'])) {
+            $d = trim($body['display_name']);
+            return $d !== '' ? $d : null;
+        }
+        return null;
+    }
+
+    /**
      * Verify Apple id_token via JWKS. Apple currently signs with RS256 (RSA);
      * ES256 is still accepted if keys rotate that way.
      *
+     * @param list<string>|null $allowedAudiences null = web Services ID only (legacy callback)
      * @return array<string, mixed>|null
      */
-    private static function verifyIdToken(string $jwt): ?array
+    public static function verifyIdToken(string $jwt, ?array $allowedAudiences = null): ?array
     {
         $decoded = Jwt::decodeUnverified($jwt);
         if ($decoded === null) {
@@ -218,16 +356,37 @@ final class AppleOAuth
             return null;
         }
 
-        $clientId = (string) Config::get('oauth.apple.client_id');
+        if ($allowedAudiences === null) {
+            $allowedAudiences = [(string) Config::get('oauth.apple.client_id')];
+        }
+        $allowedAudiences = array_values(array_filter(
+            $allowedAudiences,
+            static fn ($v) => is_string($v) && $v !== ''
+        ));
+
         $iss = (string) ($payload['iss'] ?? '');
         $aud = $payload['aud'] ?? null;
         $exp = (int) ($payload['exp'] ?? 0);
         if ($iss !== 'https://appleid.apple.com') {
             return null;
         }
-        $audOk = is_string($aud)
-            ? hash_equals($clientId, $aud)
-            : (is_array($aud) && in_array($clientId, $aud, true));
+
+        $audOk = false;
+        if (is_string($aud)) {
+            foreach ($allowedAudiences as $allowed) {
+                if (hash_equals($allowed, $aud)) {
+                    $audOk = true;
+                    break;
+                }
+            }
+        } elseif (is_array($aud)) {
+            foreach ($allowedAudiences as $allowed) {
+                if (in_array($allowed, $aud, true)) {
+                    $audOk = true;
+                    break;
+                }
+            }
+        }
         if (!$audOk || $exp < time() - 60) {
             return null;
         }

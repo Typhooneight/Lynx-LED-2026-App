@@ -35,13 +35,17 @@ return [
         ],
         'apple' => [
             'enabled' => true,
-            'client_id' => '',      // Services ID
+            'client_id' => '',      // Services ID (web OAuth)
             'team_id' => '',
             'key_id' => '',
             // Prefer private_key_path outside public_html, mode 600.
             'private_key_path' => '',
             // Or inline PEM with \n escapes (never commit):
             // 'private_key' => "-----BEGIN PRIVATE KEY-----\\n…\\n-----END PRIVATE KEY-----\\n",
+            // Native Lynx Devices iOS — must match App ID / bundle id (aud on identity_token)
+            'ios_bundle_id' => 'com.typhooneight.lynxdevices',
+            // Optional extra native audiences (array or comma-separated string)
+            // 'native_client_ids' => ['com.typhooneight.lynxdevices'],
         ],
     ],
 ];
