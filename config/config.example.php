@@ -55,6 +55,8 @@ return [
             'client_secret' => getenv('LYNX_GOOGLE_CLIENT_SECRET') ?: '',
             // Defaults to {app_base}/api/auth/oauth/google/callback
             'redirect_uri' => getenv('LYNX_GOOGLE_REDIRECT_URI') ?: '',
+            // Native Lynx Devices iOS OAuth client (optional if app sets serverClientID = web client_id)
+            'ios_client_id' => getenv('LYNX_GOOGLE_IOS_CLIENT_ID') ?: '',
         ],
         'apple' => [
             'enabled' => true,
@@ -67,6 +69,8 @@ return [
             'private_key_path' => getenv('LYNX_APPLE_PRIVATE_KEY_PATH') ?: '',
             // Defaults to {app_base}/api/auth/oauth/apple/callback
             'redirect_uri' => getenv('LYNX_APPLE_REDIRECT_URI') ?: '',
+            // Native Lynx Devices iOS (identity_token aud = App ID / bundle id)
+            'ios_bundle_id' => getenv('LYNX_APPLE_IOS_BUNDLE_ID') ?: 'com.typhooneight.lynxdevices',
         ],
     ],
 

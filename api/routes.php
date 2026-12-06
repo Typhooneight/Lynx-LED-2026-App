@@ -29,6 +29,8 @@ $router->post('/auth/bootstrap', [AuthController::class, 'bootstrapStatus']);
 $router->get('/auth/oauth/status', [AuthController::class, 'oauthStatus']);
 $router->get('/auth/oauth/google', [AuthController::class, 'oauthGoogle']);
 $router->get('/auth/oauth/google/callback', [AuthController::class, 'oauthGoogleCallback']);
+// Native iOS Google Sign-In (id_token → session JSON)
+$router->post('/auth/oauth/google/native', [AuthController::class, 'oauthGoogleNative']);
 $router->get('/auth/oauth/apple', [AuthController::class, 'oauthApple']);
 $router->post('/auth/oauth/apple/callback', [AuthController::class, 'oauthAppleCallback']);
 $router->get('/auth/oauth/apple/callback', [AuthController::class, 'oauthAppleCallback']);

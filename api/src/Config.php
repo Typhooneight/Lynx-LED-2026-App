@@ -37,12 +37,14 @@ final class Config
             'LYNX_GOOGLE_CLIENT_ID' => ['oauth', 'google', 'client_id'],
             'LYNX_GOOGLE_CLIENT_SECRET' => ['oauth', 'google', 'client_secret'],
             'LYNX_GOOGLE_REDIRECT_URI' => ['oauth', 'google', 'redirect_uri'],
+            'LYNX_GOOGLE_IOS_CLIENT_ID' => ['oauth', 'google', 'ios_client_id'],
             'LYNX_APPLE_CLIENT_ID' => ['oauth', 'apple', 'client_id'],
             'LYNX_APPLE_TEAM_ID' => ['oauth', 'apple', 'team_id'],
             'LYNX_APPLE_KEY_ID' => ['oauth', 'apple', 'key_id'],
             'LYNX_APPLE_PRIVATE_KEY' => ['oauth', 'apple', 'private_key'],
             'LYNX_APPLE_PRIVATE_KEY_PATH' => ['oauth', 'apple', 'private_key_path'],
             'LYNX_APPLE_REDIRECT_URI' => ['oauth', 'apple', 'redirect_uri'],
+            'LYNX_APPLE_IOS_BUNDLE_ID' => ['oauth', 'apple', 'ios_bundle_id'],
         ] as $env => $path) {
             $val = getenv($env);
             if ($val === false || $val === '') {

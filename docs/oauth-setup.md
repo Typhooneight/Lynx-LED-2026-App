@@ -94,6 +94,8 @@ Merge into the existing file — **do not** wipe DB or bootstrap keys.
         'client_secret' => 'GOCSPX-…',
         // optional override; default is app_base + /api/auth/oauth/google/callback
         // 'redirect_uri' => 'https://www.typhooneight.com/lynx_led/api/auth/oauth/google/callback',
+        // Native iOS OAuth client (optional if the app sets GID serverClientID = web client_id)
+        // 'ios_client_id' => '….apps.googleusercontent.com',
     ],
     'apple' => [
         'enabled' => true,
@@ -111,7 +113,7 @@ Merge into the existing file — **do not** wipe DB or bootstrap keys.
 ```
 
 Env alternatives (same names as `config/config.example.php`):  
-`LYNX_GOOGLE_CLIENT_ID`, `LYNX_GOOGLE_CLIENT_SECRET`,  
+`LYNX_GOOGLE_CLIENT_ID`, `LYNX_GOOGLE_CLIENT_SECRET`, `LYNX_GOOGLE_IOS_CLIENT_ID`,  
 `LYNX_APPLE_CLIENT_ID`, `LYNX_APPLE_TEAM_ID`, `LYNX_APPLE_KEY_ID`,  
 `LYNX_APPLE_PRIVATE_KEY` or `LYNX_APPLE_PRIVATE_KEY_PATH`.
 
@@ -120,6 +122,8 @@ Optional: `oauth.state_secret` / `LYNX_OAUTH_STATE_SECRET` for CSRF state HMAC (
 ---
 
 ## C. Native iOS — Lynx Devices (`com.typhooneight.lynxdevices`)
+
+### C1. Sign in with Apple
 
 Web OAuth uses the **Services ID**. Native Sign in with Apple uses the **App ID / bundle ID** as `aud` on the identity token.
 
@@ -144,6 +148,34 @@ Web OAuth uses the **Services ID**. Native Sign in with Apple uses the **App ID 
 
 The system sheet asking for `appleid@…` password is **Settings → Apple ID** re-auth on the simulator, **not** the Lynx Devices OAuth button. Fix by signing into an Apple ID under Simulator Settings, or test Sign in with Apple on a **physical iPhone**. Email/password login is unaffected.
 
+### C2. Google Sign-In (native)
+
+Web Google OAuth already uses the **Web application** client. Native iOS needs a separate **iOS** OAuth client in the same Google Cloud project.
+
+1. [Google Cloud Console](https://console.cloud.google.com/) → **APIs & Services → Credentials → Create credentials → OAuth client ID**
+   - Application type: **iOS**
+   - Name: `Lynx Devices iOS`
+   - Bundle ID: **`com.typhooneight.lynxdevices`** (exact)
+2. Copy the **iOS Client ID** (`….apps.googleusercontent.com`).
+3. Reversed client ID URL scheme (for Info.plist / `project.yml`):
+   - From `906342917965-xxxxx.apps.googleusercontent.com`
+   - Scheme = `com.googleusercontent.apps.906342917965-xxxxx`
+4. In the Lynx Devices iOS repo:
+   - Set `GIDClientID` in `LynxDevices/Info.plist` (and `project.yml`) to the **iOS** client ID
+   - Keep `GIDServerClientID` as the existing **Web** client ID (so `id_token` `aud` matches Ace Host `oauth.google.client_id`)
+   - Ensure `CFBundleURLSchemes` includes the reversed iOS client ID
+5. Ace Host `config.local.php` — optional but recommended inside `oauth.google`:
+   ```php
+   'ios_client_id' => 'YOUR_IOS_CLIENT_ID.apps.googleusercontent.com',
+   ```
+   Not required when the app sets `serverClientID` to the web client (preferred). Leave existing `client_id` / `client_secret` alone.
+6. iOS app calls:
+   `POST /lynx_led/api/auth/oauth/google/native`  
+   Body: `{ "id_token": "<JWT>", "email": optional, "display_name": optional }`  
+   Response: `{ "token", "user" }` (same shape as email login).
+
+Prefer testing Google Sign-In on a **physical iPhone**.
+
 ---
 
 ## How the app behaves
@@ -152,12 +184,14 @@ The system sheet asking for `appleid@…` password is **Settings → Apple ID** 
 |-----------|----------|
 | Secrets missing | `GET /api/auth/oauth/status` → `enabled: false`; start URLs **501**; SPA hides buttons |
 | Secrets present | SPA shows **Continue with Google / Apple**; real redirect → provider → callback → session |
-| Native iOS | `POST /api/auth/oauth/apple/native` with Apple identity token → session JSON |
+| Native iOS Apple | `POST /api/auth/oauth/apple/native` with Apple identity token → session JSON |
+| Native iOS Google | `POST /api/auth/oauth/google/native` with Google id_token → session JSON |
 | Account linking | Match `user_oauth_accounts (provider, provider_subject)`; else link by verified email; else create OAuth-only `users` row (`password_hash` null) |
 
 Redirect URIs used by PHP (defaults):
 
-- Google: `{app_base}/api/auth/oauth/google/callback`
+- Google web: `{app_base}/api/auth/oauth/google/callback`
+- Google native: `{app_base}/api/auth/oauth/google/native` (JSON POST — no redirect)
 - Apple web: `{app_base}/api/auth/oauth/apple/callback` (Apple **form_post**)
 - Apple native: `{app_base}/api/auth/oauth/apple/native` (JSON POST — no redirect)
 
@@ -171,6 +205,15 @@ SPA finish URL: `{app_base}/oauth/callback?token=…`
 2. `GET /lynx_led/api/auth/oauth/status` → same  
 3. Open `/lynx_led/login` → buttons visible → complete one provider → land signed in  
 4. iOS: Sign in with Apple → `POST …/apple/native` → home screen  
-5. Confirm row in `user_oauth_accounts` and session cookie / Bearer token  
+5. iOS: Continue with Google → `POST …/google/native` → home screen  
+6. Confirm row in `user_oauth_accounts` and session cookie / Bearer token  
 
 Without credentials, only step 1–2 with `enabled: false` and 501 on start URLs is expected.
+
+Empty native body checks (after Ace Host redeploy):
+
+```bash
+curl -sS -X POST https://www.typhooneight.com/lynx_led/api/auth/oauth/google/native \
+  -H 'Content-Type: application/json' -d '{}'
+# 400 missing_id_token
+```
