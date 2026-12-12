@@ -581,7 +581,24 @@ export type FirmwareFlashDefaults = {
   boot_note: string
 }
 
-export async function listFirmwareReleases(): Promise<{
+export type FirmwareRepository = {
+  device_type: string
+  label: string
+  owner: string
+  repo: string
+  full_name: string
+  html_url: string
+  bin_prefix: string
+  hw_revision: string
+  flash_defaults: FirmwareFlashDefaults
+  releases: FirmwareRelease[]
+  warning?: string | null
+  github_status?: number | null
+}
+
+export async function listFirmwareReleases(deviceType?: string): Promise<{
+  device_type: string
+  repositories: FirmwareRepository[]
   repo: string
   flash_defaults: FirmwareFlashDefaults | null
   releases: FirmwareRelease[]
@@ -591,8 +608,14 @@ export async function listFirmwareReleases(): Promise<{
   error?: string
   message?: string
 }> {
-  const res = await apiFetch('/admin/firmware/releases')
+  const qs =
+    deviceType && deviceType.trim() !== ''
+      ? `?device_type=${encodeURIComponent(deviceType.trim())}`
+      : ''
+  const res = await apiFetch(`/admin/firmware/releases${qs}`)
   const body = await parseJson<{
+    device_type?: string
+    repositories?: FirmwareRepository[]
     repo: string
     flash_defaults: FirmwareFlashDefaults
     releases: FirmwareRelease[]
@@ -602,6 +625,8 @@ export async function listFirmwareReleases(): Promise<{
   }>(res)
   if (!res.ok) {
     return {
+      device_type: deviceType ?? 'lynx_led',
+      repositories: [],
       repo: '',
       flash_defaults: null,
       releases: [],
@@ -610,6 +635,8 @@ export async function listFirmwareReleases(): Promise<{
     }
   }
   return {
+    device_type: body.device_type ?? deviceType ?? 'lynx_led',
+    repositories: body.repositories ?? [],
     repo: body.repo ?? '',
     flash_defaults: body.flash_defaults ?? null,
     releases: body.releases ?? [],
@@ -620,12 +647,18 @@ export async function listFirmwareReleases(): Promise<{
 }
 
 /** Download a Release .bin via the Ace Host proxy (staff session). */
-export async function fetchFirmwareReleaseBin(tag: string): Promise<{
+export async function fetchFirmwareReleaseBin(
+  tag: string,
+  deviceType = 'lynx_led',
+): Promise<{
   data?: Uint8Array
   error?: string
   message?: string
 }> {
-  const res = await apiFetch(`/admin/firmware/releases/${encodeURIComponent(tag)}/bin`)
+  const qs = `?device_type=${encodeURIComponent(deviceType)}`
+  const res = await apiFetch(
+    `/admin/firmware/releases/${encodeURIComponent(tag)}/bin${qs}`,
+  )
   if (!res.ok) {
     const body = await parseJson(res)
     return { error: body.error ?? 'download_failed', message: body.message }
@@ -636,12 +669,14 @@ export async function fetchFirmwareReleaseBin(tag: string): Promise<{
 
 export async function registerDevice(input: {
   serial?: string
+  device_type?: string
   hw_revision?: string
   notes?: string
 }): Promise<{
   device_id?: string
   serial?: string
   status?: string
+  device_type?: string
   claim?: { secret: string; expires_at: string; qr_url: string }
   provisioning_blob?: Record<string, string>
   error?: string

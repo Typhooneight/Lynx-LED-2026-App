@@ -7,123 +7,181 @@ use Lynx\Auth\AuthService;
 use Lynx\Config;
 use Lynx\Request;
 use Lynx\Response;
+use Lynx\SchemaPatch;
 
 /**
  * Staff helpers for USB Web Serial flashing: list GitHub Release .bin assets
- * and proxy download (avoids browser CORS on githubusercontent).
+ * per device_type and proxy download (avoids browser CORS on githubusercontent).
  */
 final class AdminFirmwareController
 {
     private const DEFAULT_OWNER = 'Typhooneight';
-    private const DEFAULT_REPO = 'Lynx-LED-2026-Firmware';
-    private const BIN_PREFIX = 'lynx-led-esp8266-';
-    private const MAX_BYTES = 4_000_000;
+    private const MAX_BYTES = 8_000_000;
 
-    /** GET /api/admin/firmware/releases — published releases with .bin (+ optional manifest). */
+    /**
+     * Built-in firmware source catalog (repo + asset prefix + flash defaults).
+     * Config may override owner/repo per device_type under firmware.repos.{type}.
+     *
+     * @return array<string, array{
+     *   label: string,
+     *   github_owner: string,
+     *   github_repo: string,
+     *   bin_prefix: string,
+     *   hw_revision: string,
+     *   flash_defaults: array<string, mixed>
+     * }>
+     */
+    private static function productCatalog(): array
+    {
+        return [
+            'lynx_led' => [
+                'label' => 'Lynx LED',
+                'github_owner' => self::DEFAULT_OWNER,
+                'github_repo' => 'Lynx-LED-2026-Firmware',
+                'bin_prefix' => 'lynx-led-esp8266-',
+                'hw_revision' => 'esp8266-pwm-v1',
+                'flash_defaults' => [
+                    'chip' => 'ESP8266',
+                    'board' => 'nodemcuv2',
+                    'flash_mode' => 'dio',
+                    'flash_freq' => '40m',
+                    'flash_size' => '4MB',
+                    'flash_offset' => '0x0',
+                    'baudrate' => 115200,
+                    'upload_baudrate' => 921600,
+                    'boot_note' =>
+                        'Most NodeMCU boards auto-enter bootloader via DTR/RTS. '
+                        . 'If connect fails, hold FLASH (GPIO0) and tap RESET, then retry.',
+                ],
+            ],
+            'lynx_poolman' => [
+                'label' => 'Lynx PoolMan',
+                'github_owner' => self::DEFAULT_OWNER,
+                'github_repo' => 'Lynx-PoolMan-2026-Firmware',
+                'bin_prefix' => 'lynx-poolman-esp32s3-',
+                'hw_revision' => 'esp32s3-poolman-v1',
+                'flash_defaults' => [
+                    'chip' => 'ESP32-S3',
+                    'board' => 'esp32-s3-devkitc-1',
+                    'flash_mode' => 'qio',
+                    'flash_freq' => '80m',
+                    'flash_size' => '16MB',
+                    'flash_offset' => '0x0',
+                    'baudrate' => 115200,
+                    'upload_baudrate' => 921600,
+                    'boot_note' =>
+                        'ESP32-S3 USB-CDC boards usually auto-reset into the bootloader. '
+                        . 'If connect stalls, hold BOOT and tap RESET, then retry.',
+                ],
+            ],
+        ];
+    }
+
+    /** GET /api/admin/firmware/releases — repositories + releases (optional ?device_type=). */
     public static function listReleases(): void
     {
         AuthService::requireUser(['administrator', 'operator']);
-        [$owner, $repo] = self::repo();
         $hasToken = self::githubToken() !== null;
+        $requested = self::requestedDeviceType();
 
-        $url = sprintf(
-            'https://api.github.com/repos/%s/%s/releases?per_page=20',
-            rawurlencode($owner),
-            rawurlencode($repo)
-        );
-        $fetched = self::httpGetJsonList($url);
-        // Soft-degrade: private repo / no releases / outbound failure must not block local .bin flash.
-        if ($fetched['list'] === null) {
-            $hint = $hasToken
-                ? 'GitHub API request failed (check token scopes / network). Use a local .bin until releases are reachable.'
-                : 'Firmware repo looks private or unreachable without a server-held token. '
-                    . 'Set firmware.github_token in config.local.php (contents:read), or flash a local .bin.';
-            Response::json([
-                'repo' => $owner . '/' . $repo,
-                'flash_defaults' => self::flashDefaults(),
-                'releases' => [],
-                'github_authenticated' => $hasToken,
-                'warning' => $hint,
+        $repositories = [];
+        foreach (SchemaPatch::knownDeviceTypes() as $deviceType) {
+            $meta = self::resolveProduct($deviceType);
+            if ($meta === null) {
+                continue;
+            }
+            $owner = $meta['github_owner'];
+            $repo = $meta['github_repo'];
+            $binPrefix = $meta['bin_prefix'];
+
+            $url = sprintf(
+                'https://api.github.com/repos/%s/%s/releases?per_page=20',
+                rawurlencode($owner),
+                rawurlencode($repo)
+            );
+            $fetched = self::httpGetJsonList($url);
+
+            $warning = null;
+            $releases = [];
+            if ($fetched['list'] === null) {
+                $warning = $hasToken
+                    ? 'GitHub API request failed (check token scopes / network). Use a local .bin until releases are reachable.'
+                    : 'Firmware repo looks private or unreachable without a server-held token. '
+                        . 'Set firmware.github_token in config.local.php (contents:read), or flash a local .bin.';
+            } else {
+                $releases = self::mapReleases(
+                    $fetched['list'],
+                    $deviceType,
+                    $binPrefix
+                );
+                if ($releases === []) {
+                    $warning = sprintf(
+                        'No GitHub Release assets matching %s*.bin yet. Publish a release, or flash a local PlatformIO .bin.',
+                        $binPrefix
+                    );
+                }
+            }
+
+            $repositories[] = [
+                'device_type' => $deviceType,
+                'label' => $meta['label'],
+                'owner' => $owner,
+                'repo' => $repo,
+                'full_name' => $owner . '/' . $repo,
+                'html_url' => 'https://github.com/' . rawurlencode($owner) . '/' . rawurlencode($repo),
+                'bin_prefix' => $binPrefix,
+                'hw_revision' => $meta['hw_revision'],
+                'flash_defaults' => $meta['flash_defaults'],
+                'releases' => $releases,
+                'warning' => $warning,
                 'github_status' => $fetched['status'],
-            ]);
-        }
-
-        $releases = [];
-        foreach ($fetched['list'] as $row) {
-            if (!is_array($row)) {
-                continue;
-            }
-            if (!empty($row['draft'])) {
-                continue;
-            }
-            $tag = isset($row['tag_name']) ? trim((string) $row['tag_name']) : '';
-            if ($tag === '') {
-                continue;
-            }
-            $assets = is_array($row['assets'] ?? null) ? $row['assets'] : [];
-            $bin = null;
-            $manifest = null;
-            foreach ($assets as $asset) {
-                if (!is_array($asset)) {
-                    continue;
-                }
-                $name = (string) ($asset['name'] ?? '');
-                $browserUrl = (string) ($asset['browser_download_url'] ?? '');
-                $size = isset($asset['size']) ? (int) $asset['size'] : null;
-                if ($name === '' || $browserUrl === '') {
-                    continue;
-                }
-                if (str_ends_with(strtolower($name), '.bin') && str_starts_with($name, self::BIN_PREFIX)) {
-                    $bin = [
-                        'name' => $name,
-                        'url' => $browserUrl,
-                        'size' => $size,
-                    ];
-                }
-                if (strcasecmp($name, 'manifest.json') === 0) {
-                    $manifest = [
-                        'name' => $name,
-                        'url' => $browserUrl,
-                        'size' => $size,
-                    ];
-                }
-            }
-            if ($bin === null) {
-                continue;
-            }
-            $releases[] = [
-                'tag' => $tag,
-                'name' => (string) ($row['name'] ?? $tag),
-                'prerelease' => !empty($row['prerelease']),
-                'published_at' => $row['published_at'] ?? null,
-                'bin' => $bin,
-                'manifest' => $manifest,
-                'proxy_bin_url' => '/lynx_led/api/admin/firmware/releases/'
-                    . rawurlencode($tag) . '/bin',
             ];
         }
 
-        $out = [
-            'repo' => $owner . '/' . $repo,
-            'flash_defaults' => self::flashDefaults(),
-            'releases' => $releases,
-            'github_authenticated' => $hasToken,
-        ];
-        if ($releases === []) {
-            $out['warning'] = 'No GitHub Release assets matching lynx-led-esp8266-*.bin yet. '
-                . 'Publish a release, or flash a local PlatformIO .bin.';
+        $selected = null;
+        foreach ($repositories as $row) {
+            if ($row['device_type'] === $requested) {
+                $selected = $row;
+                break;
+            }
         }
-        Response::json($out);
+        if ($selected === null && $repositories !== []) {
+            $selected = $repositories[0];
+        }
+
+        Response::json([
+            'device_type' => $selected['device_type'] ?? $requested,
+            'repositories' => $repositories,
+            // Backward-compatible flat fields for the selected / default device_type.
+            'repo' => $selected['full_name'] ?? '',
+            'flash_defaults' => $selected['flash_defaults'] ?? null,
+            'releases' => $selected['releases'] ?? [],
+            'warning' => $selected['warning'] ?? null,
+            'github_authenticated' => $hasToken,
+            'github_status' => $selected['github_status'] ?? null,
+        ]);
     }
 
     /**
-     * GET /api/admin/firmware/releases/{tag}/bin
+     * GET /api/admin/firmware/releases/{tag}/bin?device_type=
      * Streams the Release .bin for the given tag (staff session required).
      */
     public static function downloadBin(): void
     {
         AuthService::requireUser(['administrator', 'operator']);
-        [$owner, $repo] = self::repo();
+        $deviceType = self::requestedDeviceType();
+        $meta = self::resolveProduct($deviceType);
+        if ($meta === null) {
+            Response::error(
+                'invalid_device_type',
+                'device_type must be one of: ' . implode(', ', SchemaPatch::knownDeviceTypes()),
+                400
+            );
+        }
+
+        $owner = $meta['github_owner'];
+        $repo = $meta['github_repo'];
+        $binPrefix = $meta['bin_prefix'];
 
         $tag = Request::routeParam('tag');
         if ($tag === null || trim($tag) === '') {
@@ -158,7 +216,7 @@ final class AdminFirmwareController
                 $name !== ''
                 && $browserUrl !== ''
                 && str_ends_with(strtolower($name), '.bin')
-                && str_starts_with($name, self::BIN_PREFIX)
+                && str_starts_with($name, $binPrefix)
             ) {
                 $binUrl = $browserUrl;
                 $binName = $name;
@@ -166,24 +224,145 @@ final class AdminFirmwareController
             }
         }
         if ($binUrl === null) {
-            Response::error('bin_not_found', 'No lynx-led-esp8266-*.bin asset on this release', 404);
+            Response::error(
+                'bin_not_found',
+                sprintf('No %s*.bin asset on this release', $binPrefix),
+                404
+            );
         }
 
-        self::streamBinary($binUrl, $binName ?? (self::BIN_PREFIX . $tag . '.bin'));
+        self::streamBinary($binUrl, $binName ?? ($binPrefix . $tag . '.bin'));
     }
 
-    /** @return array{0: string, 1: string} */
-    private static function repo(): array
+    private static function requestedDeviceType(): string
     {
-        $owner = (string) Config::get('firmware.github_owner', self::DEFAULT_OWNER);
-        $repo = (string) Config::get('firmware.github_repo', self::DEFAULT_REPO);
-        if ($owner === '') {
-            $owner = self::DEFAULT_OWNER;
+        $raw = isset($_GET['device_type']) ? strtolower(trim((string) $_GET['device_type'])) : '';
+        if ($raw === '') {
+            return 'lynx_led';
         }
-        if ($repo === '') {
-            $repo = self::DEFAULT_REPO;
+        if (!in_array($raw, SchemaPatch::knownDeviceTypes(), true)) {
+            Response::error(
+                'invalid_device_type',
+                'device_type must be one of: ' . implode(', ', SchemaPatch::knownDeviceTypes()),
+                400
+            );
         }
-        return [$owner, $repo];
+        return $raw;
+    }
+
+    /**
+     * @return array{
+     *   label: string,
+     *   github_owner: string,
+     *   github_repo: string,
+     *   bin_prefix: string,
+     *   hw_revision: string,
+     *   flash_defaults: array<string, mixed>
+     * }|null
+     */
+    private static function resolveProduct(string $deviceType): ?array
+    {
+        $catalog = self::productCatalog();
+        if (!isset($catalog[$deviceType])) {
+            return null;
+        }
+        $base = $catalog[$deviceType];
+
+        $globalOwner = trim((string) Config::get('firmware.github_owner', self::DEFAULT_OWNER));
+        if ($globalOwner === '') {
+            $globalOwner = self::DEFAULT_OWNER;
+        }
+
+        // Legacy single-repo keys still apply to lynx_led so existing config.local.php keeps working.
+        if ($deviceType === 'lynx_led') {
+            $legacyRepo = trim((string) Config::get('firmware.github_repo', $base['github_repo']));
+            if ($legacyRepo !== '') {
+                $base['github_repo'] = $legacyRepo;
+            }
+            $base['github_owner'] = $globalOwner;
+        } else {
+            $base['github_owner'] = $globalOwner;
+        }
+
+        $override = Config::get('firmware.repos.' . $deviceType, null);
+        if (is_array($override)) {
+            foreach (['github_owner', 'github_repo', 'bin_prefix', 'hw_revision', 'label'] as $key) {
+                if (isset($override[$key]) && is_string($override[$key]) && trim($override[$key]) !== '') {
+                    $base[$key] = trim($override[$key]);
+                }
+            }
+            if (isset($override['flash_defaults']) && is_array($override['flash_defaults'])) {
+                $base['flash_defaults'] = array_replace(
+                    $base['flash_defaults'],
+                    $override['flash_defaults']
+                );
+            }
+        }
+
+        return $base;
+    }
+
+    /**
+     * @param list<mixed> $list
+     * @return list<array<string, mixed>>
+     */
+    private static function mapReleases(array $list, string $deviceType, string $binPrefix): array
+    {
+        $releases = [];
+        foreach ($list as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            if (!empty($row['draft'])) {
+                continue;
+            }
+            $tag = isset($row['tag_name']) ? trim((string) $row['tag_name']) : '';
+            if ($tag === '') {
+                continue;
+            }
+            $assets = is_array($row['assets'] ?? null) ? $row['assets'] : [];
+            $bin = null;
+            $manifest = null;
+            foreach ($assets as $asset) {
+                if (!is_array($asset)) {
+                    continue;
+                }
+                $name = (string) ($asset['name'] ?? '');
+                $browserUrl = (string) ($asset['browser_download_url'] ?? '');
+                $size = isset($asset['size']) ? (int) $asset['size'] : null;
+                if ($name === '' || $browserUrl === '') {
+                    continue;
+                }
+                if (str_ends_with(strtolower($name), '.bin') && str_starts_with($name, $binPrefix)) {
+                    $bin = [
+                        'name' => $name,
+                        'url' => $browserUrl,
+                        'size' => $size,
+                    ];
+                }
+                if (strcasecmp($name, 'manifest.json') === 0) {
+                    $manifest = [
+                        'name' => $name,
+                        'url' => $browserUrl,
+                        'size' => $size,
+                    ];
+                }
+            }
+            if ($bin === null) {
+                continue;
+            }
+            $releases[] = [
+                'tag' => $tag,
+                'name' => (string) ($row['name'] ?? $tag),
+                'prerelease' => !empty($row['prerelease']),
+                'published_at' => $row['published_at'] ?? null,
+                'bin' => $bin,
+                'manifest' => $manifest,
+                'proxy_bin_url' => '/lynx_led/api/admin/firmware/releases/'
+                    . rawurlencode($tag) . '/bin?device_type=' . rawurlencode($deviceType),
+            ];
+        }
+        return $releases;
     }
 
     private static function githubToken(): ?string
@@ -209,24 +388,6 @@ final class AdminFirmwareController
             $headers[] = 'Authorization: Bearer ' . $token;
         }
         return $headers;
-    }
-
-    /** @return array<string, mixed> */
-    private static function flashDefaults(): array
-    {
-        return [
-            'chip' => 'ESP8266',
-            'board' => 'nodemcuv2',
-            'flash_mode' => 'dio',
-            'flash_freq' => '40m',
-            'flash_size' => '4MB',
-            'flash_offset' => '0x0',
-            'baudrate' => 115200,
-            'upload_baudrate' => 921600,
-            'boot_note' =>
-                'Most NodeMCU boards auto-enter bootloader via DTR/RTS. '
-                . 'If connect fails, hold FLASH (GPIO0) and tap RESET, then retry.',
-        ];
     }
 
     /**

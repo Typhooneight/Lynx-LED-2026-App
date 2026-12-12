@@ -4,8 +4,8 @@ import { ESP_USB_FILTERS } from './webSerialSupport'
 export type FlashDefaults = {
   flashMode: 'dio' | 'dout' | 'qio' | 'qout' | 'keep'
   flashFreq: '40m' | '26m' | '20m' | '80m' | 'keep'
-  flashSize: '4MB' | '2MB' | '1MB' | 'detect' | 'keep'
-  /** ESP8266 PlatformIO firmware.bin offset */
+  flashSize: '16MB' | '8MB' | '4MB' | '2MB' | '1MB' | 'detect' | 'keep'
+  /** PlatformIO firmware.bin offset (usually 0x0) */
   flashOffset: number
   baudrate: number
 }
@@ -14,6 +14,14 @@ export const NODEMCU_FLASH_DEFAULTS: FlashDefaults = {
   flashMode: 'dio',
   flashFreq: '40m',
   flashSize: '4MB',
+  flashOffset: 0x0,
+  baudrate: 115200,
+}
+
+export const ESP32S3_FLASH_DEFAULTS: FlashDefaults = {
+  flashMode: 'qio',
+  flashFreq: '80m',
+  flashSize: '16MB',
   flashOffset: 0x0,
   baudrate: 115200,
 }
@@ -57,10 +65,15 @@ function assertNotAborted(signal?: AbortSignal): void {
 }
 
 /**
- * Request a serial port, connect with esptool-js, write ESP8266 firmware at 0x0,
- * hard-reset, and always release the port when finished or on error.
+ * Request a serial port, connect with esptool-js, write firmware at the given
+ * offset, hard-reset, and always release the port when finished or on error.
+ * Works for ESP8266 and ESP32-class chips (chip auto-detected by esptool-js).
  */
 export async function flashEsp8266(args: FlashArgs): Promise<{ chip: string }> {
+  return flashFirmware(args)
+}
+
+export async function flashFirmware(args: FlashArgs): Promise<{ chip: string }> {
   const opts: FlashDefaults = { ...NODEMCU_FLASH_DEFAULTS, ...args.defaults }
   let port: SerialPort | null = null
   let transport: Transport | null = null
@@ -149,7 +162,7 @@ export async function flashEsp8266(args: FlashArgs): Promise<{ chip: string }> {
 
     report({
       phase: 'connecting',
-      message: 'Connecting to ESP8266 (hold FLASH + tap RESET if this stalls)…',
+      message: 'Connecting to MCU (hold BOOT/FLASH + tap RESET if this stalls)…',
       percent: 5,
     })
     assertNotAborted(args.signal)

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
   fetchFirmwareReleaseBin,
@@ -7,9 +7,16 @@ import {
   registerDevice,
   type FirmwareFlashDefaults,
   type FirmwareRelease,
+  type FirmwareRepository,
 } from '../api/devices'
 import SoftApProvision from '../components/SoftApProvision'
-import { flashEsp8266, type FlashPhase } from '../flash/espFlash'
+import {
+  ESP32S3_FLASH_DEFAULTS,
+  flashFirmware,
+  NODEMCU_FLASH_DEFAULTS,
+  type FlashDefaults,
+  type FlashPhase,
+} from '../flash/espFlash'
 import {
   checkWebSerialSupport,
   listGrantedSerialPorts,
@@ -43,11 +50,48 @@ function phaseLabel(phase: FlashPhase): string {
   }
 }
 
+function toFlashDefaults(api: FirmwareFlashDefaults | null | undefined): Partial<FlashDefaults> {
+  if (!api) return {}
+  const mode = api.flash_mode
+  const freq = api.flash_freq
+  const size = api.flash_size
+  const offset = Number.parseInt(api.flash_offset, 16)
+  return {
+    flashMode:
+      mode === 'dio' || mode === 'dout' || mode === 'qio' || mode === 'qout' || mode === 'keep'
+        ? mode
+        : undefined,
+    flashFreq:
+      freq === '40m' || freq === '26m' || freq === '20m' || freq === '80m' || freq === 'keep'
+        ? freq
+        : undefined,
+    flashSize:
+      size === '16MB' ||
+      size === '8MB' ||
+      size === '4MB' ||
+      size === '2MB' ||
+      size === '1MB' ||
+      size === 'detect' ||
+      size === 'keep'
+        ? size
+        : undefined,
+    flashOffset: Number.isFinite(offset) ? offset : 0x0,
+    baudrate: typeof api.baudrate === 'number' ? api.baudrate : undefined,
+  }
+}
+
+function serialPlaceholder(deviceType: string): string {
+  return deviceType === 'lynx_poolman' ? 'PMAN-…' : 'LYNX-…'
+}
+
 export default function AdminFlash() {
   const support = checkWebSerialSupport()
+  const [repositories, setRepositories] = useState<FirmwareRepository[]>([])
+  const [deviceType, setDeviceType] = useState('lynx_led')
   const [releases, setReleases] = useState<FirmwareRelease[]>([])
   const [flashDefaults, setFlashDefaults] = useState<FirmwareFlashDefaults | null>(null)
   const [repo, setRepo] = useState('')
+  const [hwRevision, setHwRevision] = useState('esp8266-pwm-v1')
   const [loadError, setLoadError] = useState<string | null>(null)
   const [releaseWarning, setReleaseWarning] = useState<string | null>(null)
   const [source, setSource] = useState<SourceMode>('release')
@@ -73,6 +117,11 @@ export default function AdminFlash() {
   const [regDeviceSerial, setRegDeviceSerial] = useState<string | null>(null)
   const [issuedToken, setIssuedToken] = useState<string | null>(null)
   const [regMsg, setRegMsg] = useState<string | null>(null)
+
+  const selectedRepo = useMemo(
+    () => repositories.find((r) => r.device_type === deviceType) ?? null,
+    [repositories, deviceType],
+  )
 
   useEffect(() => {
     mountedRef.current = true
@@ -116,22 +165,49 @@ export default function AdminFlash() {
         return
       }
       setLoadError(null)
-      setRepo(res.repo)
-      setFlashDefaults(res.flash_defaults)
-      setReleases(res.releases)
-      setReleaseWarning(res.warning ?? null)
-      if (res.releases.length > 0) {
-        setSelectedTag(res.releases[0].tag)
+      const repos = res.repositories ?? []
+      setRepositories(repos)
+      const initialType =
+        repos.find((r) => r.device_type === res.device_type)?.device_type ??
+        repos[0]?.device_type ??
+        'lynx_led'
+      const active = repos.find((r) => r.device_type === initialType) ?? null
+      setDeviceType(initialType)
+      setRepo(active?.full_name ?? res.repo)
+      setFlashDefaults(active?.flash_defaults ?? res.flash_defaults)
+      setHwRevision(active?.hw_revision ?? 'esp8266-pwm-v1')
+      setReleases(active?.releases ?? res.releases)
+      setReleaseWarning(active?.warning ?? res.warning ?? null)
+      if ((active?.releases ?? res.releases).length > 0) {
+        setSelectedTag((active?.releases ?? res.releases)[0].tag)
         setSource('release')
       } else {
-        // Private repo / no published assets — default to local .bin so flash still works.
         setSource('local')
+        setSelectedTag('')
       }
     })
     return () => {
       cancelled = true
     }
   }, [])
+
+  function onDeviceTypeChange(next: string) {
+    setDeviceType(next)
+    const active = repositories.find((r) => r.device_type === next) ?? null
+    setRepo(active?.full_name ?? '')
+    setFlashDefaults(active?.flash_defaults ?? null)
+    setHwRevision(active?.hw_revision ?? 'esp8266-pwm-v1')
+    setReleases(active?.releases ?? [])
+    setReleaseWarning(active?.warning ?? null)
+    setLocalFile(null)
+    if (active && active.releases.length > 0) {
+      setSelectedTag(active.releases[0].tag)
+      setSource('release')
+    } else {
+      setSelectedTag('')
+      setSource('local')
+    }
+  }
 
   async function loadFirmwareBytes(): Promise<Uint8Array> {
     if (source === 'local') {
@@ -147,8 +223,8 @@ export default function AdminFlash() {
     if (!selectedTag) {
       throw new Error('Select a GitHub Release first.')
     }
-    setStatus(`Downloading ${selectedTag}…`)
-    const res = await fetchFirmwareReleaseBin(selectedTag)
+    setStatus(`Downloading ${selectedTag} (${deviceType})…`)
+    const res = await fetchFirmwareReleaseBin(selectedTag, deviceType)
     if (!res.data) {
       throw new Error(res.message ?? res.error ?? 'Download failed')
     }
@@ -213,10 +289,13 @@ export default function AdminFlash() {
         port = await requestSerialPort()
         await refreshSerialPorts()
       }
-      await flashEsp8266({
+      const baseDefaults =
+        deviceType === 'lynx_poolman' ? ESP32S3_FLASH_DEFAULTS : NODEMCU_FLASH_DEFAULTS
+      await flashFirmware({
         firmware,
         port,
         eraseAll,
+        defaults: { ...baseDefaults, ...toFlashDefaults(flashDefaults) },
         signal: ac.signal,
         onProgress: (p) => {
           if (!mountedRef.current) return
@@ -259,7 +338,8 @@ export default function AdminFlash() {
     try {
       const res = await registerDevice({
         serial: regSerial.trim() || undefined,
-        hw_revision: 'esp8266-pwm-v1',
+        device_type: deviceType,
+        hw_revision: hwRevision,
         notes: 'USB Web Serial flash',
       })
       if (res.error || !res.device_id) {
@@ -270,7 +350,9 @@ export default function AdminFlash() {
       setRegDeviceSerial(res.serial ?? regSerial)
       setRegSerial(res.serial ?? regSerial)
       setClaimUrl(res.claim?.qr_url ?? null)
-      setRegMsg(`Registered ${res.serial} (${res.status}). Share the claim QR with the owner.`)
+      setRegMsg(
+        `Registered ${res.serial} (${res.device_type ?? deviceType}, ${res.status}). Share the claim QR with the owner.`,
+      )
     } finally {
       setRegBusy(false)
     }
@@ -288,7 +370,9 @@ export default function AdminFlash() {
       }
       setIssuedToken(res.device_token)
       setRegMsg(
-        'Device token minted once — use SoftAP handoff below immediately (token stays in memory only).',
+        deviceType === 'lynx_poolman'
+          ? 'Device token minted once — provision over Bluetooth from the iPhone app (token stays in memory only).'
+          : 'Device token minted once — use SoftAP handoff below immediately (token stays in memory only).',
       )
     } finally {
       setRegBusy(false)
@@ -299,8 +383,9 @@ export default function AdminFlash() {
     <section className="page">
       <h1>USB flash</h1>
       <p className="lede">
-        Flash a NodeMCU-style ESP8266 over USB from this browser (Web Serial +{' '}
+        Flash Lynx Devices firmware over USB from this browser (Web Serial +{' '}
         <code>esptool-js</code>). Chrome or Edge on HTTPS only — Safari is not supported.
+        Choose a <code>device_type</code> to pull the matching GitHub firmware repo.
       </p>
 
       {!support.supported ? (
@@ -317,6 +402,47 @@ export default function AdminFlash() {
       {loadError ? (
         <p className="form-error">Could not list releases: {loadError}</p>
       ) : null}
+
+      {repositories.length > 0 ? (
+        <div className="flash-panel">
+          <h2 className="subhead">Firmware repositories</h2>
+          <p className="muted-note">
+            Ace Host searches these GitHub repos for Release <code>.bin</code> assets (mapped per{' '}
+            <code>device_type</code>; same mapping unblocks per-type OTA later).
+          </p>
+          <ul className="flash-repo-list">
+            {repositories.map((r) => (
+              <li key={r.device_type}>
+                <button
+                  type="button"
+                  className={
+                    r.device_type === deviceType ? 'flash-repo-item active' : 'flash-repo-item'
+                  }
+                  disabled={busy}
+                  onClick={() => onDeviceTypeChange(r.device_type)}
+                >
+                  <span className="flash-repo-type">
+                    <code>{r.device_type}</code> · {r.label}
+                  </span>
+                  <a
+                    href={r.html_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {r.full_name}
+                  </a>
+                  <span className="muted-note">
+                    {r.releases.length} release{r.releases.length === 1 ? '' : 's'}
+                    {r.warning ? ' · warning' : ''}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       {releaseWarning ? <p className="muted-note flash-warning">{releaseWarning}</p> : null}
 
       {flashDefaults ? (
@@ -393,6 +519,31 @@ export default function AdminFlash() {
 
       <div className="flash-panel">
         <h2 className="subhead">Firmware source</h2>
+        <label className="flash-field">
+          Device type
+          <select
+            value={deviceType}
+            onChange={(e) => onDeviceTypeChange(e.target.value)}
+            disabled={busy || repositories.length === 0}
+          >
+            {repositories.length === 0 ? (
+              <option value={deviceType}>{deviceType}</option>
+            ) : (
+              repositories.map((r) => (
+                <option key={r.device_type} value={r.device_type}>
+                  {r.label} ({r.device_type})
+                </option>
+              ))
+            )}
+          </select>
+        </label>
+        {selectedRepo ? (
+          <p className="muted-note">
+            Searching <code>{selectedRepo.full_name}</code> for{' '}
+            <code>{selectedRepo.bin_prefix}*.bin</code>
+          </p>
+        ) : null}
+
         <div className="flash-source-tabs" role="tablist">
           <button
             type="button"
@@ -502,7 +653,10 @@ export default function AdminFlash() {
           <h2 className="subhead">Next: register &amp; claim</h2>
           <p className="muted-note">
             USB flash does not invent a new provisioning protocol. Use the existing admin register
-            + claim QR (or issue a lab device token). SoftAP handoff still applies after claim.
+            + claim QR (or issue a lab device token).{' '}
+            {deviceType === 'lynx_poolman'
+              ? 'PoolMan uses Bluetooth LE handoff after claim.'
+              : 'SoftAP handoff still applies after claim for legacy LED boards.'}
           </p>
           <form className="auth-form" onSubmit={(e) => void onRegister(e)}>
             <label>
@@ -511,10 +665,13 @@ export default function AdminFlash() {
                 type="text"
                 value={regSerial}
                 onChange={(e) => setRegSerial(e.target.value.toUpperCase())}
-                placeholder="LYNX-…"
+                placeholder={serialPlaceholder(deviceType)}
                 disabled={regBusy}
               />
             </label>
+            <p className="muted-note">
+              Registers as <code>{deviceType}</code> · hw <code>{hwRevision}</code>
+            </p>
             <div className="control-actions">
               <button type="submit" className="btn-primary" disabled={regBusy}>
                 {regBusy ? 'Working…' : 'Register device'}
@@ -543,7 +700,7 @@ export default function AdminFlash() {
               </a>
             </p>
           ) : null}
-          {issuedToken && regDeviceId ? (
+          {issuedToken && regDeviceId && deviceType !== 'lynx_poolman' ? (
             <SoftApProvision
               heading="Lab SoftAP handoff"
               deviceId={regDeviceId}
@@ -551,6 +708,11 @@ export default function AdminFlash() {
               deviceToken={issuedToken}
               onClearToken={() => setIssuedToken(null)}
             />
+          ) : null}
+          {issuedToken && deviceType === 'lynx_poolman' ? (
+            <p className="muted-note">
+              Token ready for BLE provision from the Lynx Devices iPhone app (not SoftAP).
+            </p>
           ) : null}
         </div>
       )}
