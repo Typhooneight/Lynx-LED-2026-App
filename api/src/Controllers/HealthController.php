@@ -24,7 +24,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.16.0-poolman-cmds',
+            'version' => '0.17.0-firmware-by-type',
             'app_base' => Config::get('app_base'),
             'db' => [
                 'name_set' => $dbName !== '',
@@ -69,8 +69,8 @@ final class HealthController
                 'ota_targets' => 'GET|POST /api/admin/ota/targets',
                 'ota_nudge' => 'POST /api/admin/ota/targets/{id}/nudge',
                 'ota_deactivate' => 'POST /api/admin/ota/targets/{id}/deactivate',
-                'firmware_releases' => 'GET /api/admin/firmware/releases',
-                'firmware_bin' => 'GET /api/admin/firmware/releases/{tag}/bin',
+                'firmware_releases' => 'GET /api/admin/firmware/releases?device_type=',
+                'firmware_bin' => 'GET /api/admin/firmware/releases/{tag}/bin?device_type=',
             ],
 
             'ts' => (int) round(microtime(true) * 1000),

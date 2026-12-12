@@ -170,8 +170,8 @@ Auth on every device route: `Authorization: Bearer <device_token>` (or `X-Device
 | POST | `/lynx_led/api/admin/ota/targets` | Set fleet/device target; enqueue `ota_nudge` |
 | POST | `/lynx_led/api/admin/ota/targets/{id}/nudge` | Re-enqueue `ota_nudge` |
 | POST | `/lynx_led/api/admin/ota/targets/{id}/deactivate` | Deactivate active target |
-| GET | `/lynx_led/api/admin/firmware/releases` | Staff — GitHub Release `.bin` list for USB flash |
-| GET | `/lynx_led/api/admin/firmware/releases/{tag}/bin` | Staff — proxy-stream Release `.bin` |
+| GET | `/lynx_led/api/admin/firmware/releases` | Staff — firmware repos + Release `.bin` list per `device_type` |
+| GET | `/lynx_led/api/admin/firmware/releases/{tag}/bin?device_type=` | Staff — proxy-stream Release `.bin` for that product |
 
 Never put device tokens or claim secrets in git, PR bodies, or public docs.
 
