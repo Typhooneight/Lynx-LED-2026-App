@@ -359,10 +359,17 @@ final class AdminDeviceController
 
         $body = Request::jsonBody();
         $op = isset($body['op']) ? (string) $body['op'] : '';
+        $deviceType = strtolower(trim((string) ($device['device_type'] ?? 'lynx_led')));
         $allowed = [
             'set_levels', 'recall_preset', 'set_master', 'set_power',
             'set_fade', 'set_colour_cycle', 'ota_nudge', 'ping',
         ];
+        // PoolMan MVP control surface (device_type-aware; LED ops stay available).
+        if ($deviceType === 'lynx_poolman') {
+            $allowed = array_merge($allowed, [
+                'set_pump', 'set_solar', 'set_light', 'set_name', 'set_location',
+            ]);
+        }
         if (!in_array($op, $allowed, true)) {
             Response::error('invalid_op', 'Unknown or missing op', 400);
         }

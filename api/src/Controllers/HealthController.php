@@ -24,7 +24,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.15.0-device-type-ble',
+            'version' => '0.16.0-poolman-cmds',
             'app_base' => Config::get('app_base'),
             'db' => [
                 'name_set' => $dbName !== '',

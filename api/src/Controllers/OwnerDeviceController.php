@@ -94,20 +94,21 @@ final class OwnerDeviceController
         $deviceId = self::routeDeviceId();
         $ctx = DeviceAccess::requireControl($deviceId);
         $pdo = Database::pdo();
+        $deviceType = (string) ($ctx['device']['device_type'] ?? 'lynx_led');
 
         $stmt = $pdo->prepare(
             'SELECT device_id, master_level, power_on, active_preset, fade_ms,
-                    channels_json, channel_names_json, colour_groups_json, updated_at
+                    channels_json, channel_names_json, colour_groups_json, raw_state_json, updated_at
              FROM device_state WHERE device_id = :id LIMIT 1'
         );
         $stmt->execute([':id' => $deviceId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if ($row === false) {
-            Response::json([
+            $payload = [
                 'device_id' => $deviceId,
                 'serial' => $ctx['device']['serial'],
-                'device_type' => $ctx['device']['device_type'] ?? 'lynx_led',
+                'device_type' => $deviceType,
                 'status' => $ctx['device']['status'],
                 'access' => $ctx['access'],
                 'state' => [
@@ -120,13 +121,18 @@ final class OwnerDeviceController
                     'colour_groups' => [],
                     'updated_at' => null,
                 ],
-            ]);
+            ];
+            // iOS PoolMan decodes top-level raw_state for temps / pump modes.
+            if ($deviceType === 'lynx_poolman') {
+                $payload['raw_state'] = null;
+            }
+            Response::json($payload);
         }
 
-        Response::json([
+        $payload = [
             'device_id' => $deviceId,
             'serial' => $ctx['device']['serial'],
-            'device_type' => $ctx['device']['device_type'] ?? 'lynx_led',
+            'device_type' => $deviceType,
             'display_name' => $ctx['device']['display_name'] ?? null,
             'status' => $ctx['device']['status'],
             'access' => $ctx['access'],
@@ -135,7 +141,11 @@ final class OwnerDeviceController
                 ? (int) $ctx['device']['last_seen_at']
                 : null,
             'state' => self::formatState($row),
-        ]);
+        ];
+        if ($deviceType === 'lynx_poolman') {
+            $payload['raw_state'] = self::decodeRawState($row['raw_state_json'] ?? null);
+        }
+        Response::json($payload);
     }
 
     /** GET /api/devices/{device_id}/presets — OFF + slots 1..12 */
@@ -785,6 +795,21 @@ final class OwnerDeviceController
             'colour_groups' => $groups,
             'updated_at' => (int) $row['updated_at'],
         ];
+    }
+
+    /**
+     * Decode stored device POST body for PoolMan clients (temps, pump/solar modes).
+     * LED GET …/state omits this field so the LED shape stays unchanged.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function decodeRawState(mixed $rawStateJson): ?array
+    {
+        if ($rawStateJson === null || $rawStateJson === '') {
+            return null;
+        }
+        $decoded = json_decode((string) $rawStateJson, true);
+        return is_array($decoded) ? $decoded : null;
     }
 
     /** @param array<string, mixed> $row */
