@@ -1,7 +1,11 @@
-# SoftAP Wi‑Fi handoff (post-claim)
+# SoftAP Wi‑Fi handoff (post-claim) — **legacy**
 
-**Contract:** device identity §7.2  
-**SPA:** `/lynx_led/claim` success → SoftAP provision panel  
+> **Superseded for new devices:** claim now returns `provisioning.mode = "bluetooth"`.  
+> App + ESP32 firmware provision Wi‑Fi over **Bluetooth LE** (see PoolMan / Lynx Devices handoff).  
+> SoftAP remains documented for ESP8266-era LED firmware only until that fleet moves to ESP32.
+
+**Contract:** device identity §7.2 (historical SoftAP)  
+**SPA:** `/lynx_led/claim` success → SoftAP provision panel (legacy)  
 **Lab:** Admin → USB flash → Issue device token → same panel (token in memory only)
 
 ---

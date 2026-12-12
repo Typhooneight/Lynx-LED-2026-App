@@ -11,7 +11,17 @@ use PDO;
 final class SchemaPatch
 {
     private static bool $displayNameReady = false;
+    private static bool $deviceTypeReady = false;
     private static bool $homeLocationsReady = false;
+
+    /**
+     * Known product keys for devices.device_type.
+     * @return list<string>
+     */
+    public static function knownDeviceTypes(): array
+    {
+        return ['lynx_led', 'lynx_poolman'];
+    }
 
     /** Ensure devices.display_name exists (Settings rename). */
     public static function ensureDeviceDisplayName(): void
@@ -29,6 +39,35 @@ final class SchemaPatch
             );
         }
         self::$displayNameReady = true;
+    }
+
+    /**
+     * Ensure devices.device_type exists (multi-product: lynx_led, lynx_poolman, …).
+     * Default lynx_led for existing inventory.
+     */
+    public static function ensureDeviceType(): void
+    {
+        if (self::$deviceTypeReady) {
+            return;
+        }
+
+        $pdo = Database::pdo();
+        $stmt = $pdo->query("SHOW COLUMNS FROM devices LIKE 'device_type'");
+        $row = $stmt !== false ? $stmt->fetch(PDO::FETCH_ASSOC) : false;
+        if ($row === false) {
+            // Place after serial when possible; if display_name already sits after serial, still OK.
+            $pdo->exec(
+                "ALTER TABLE devices ADD COLUMN device_type VARCHAR(32) NOT NULL DEFAULT 'lynx_led' AFTER serial"
+            );
+        }
+
+        $idx = $pdo->query("SHOW INDEX FROM devices WHERE Key_name = 'ix_devices_device_type'");
+        $idxRow = $idx !== false ? $idx->fetch(PDO::FETCH_ASSOC) : false;
+        if ($idxRow === false) {
+            $pdo->exec('CREATE INDEX ix_devices_device_type ON devices (device_type)');
+        }
+
+        self::$deviceTypeReady = true;
     }
 
     /** Ensure user_homes, home_locations, and devices.location_id exist. */
@@ -64,6 +103,7 @@ final class SchemaPatch
         );
 
         self::ensureDeviceDisplayName();
+        self::ensureDeviceType();
         $stmt = $pdo->query("SHOW COLUMNS FROM devices LIKE 'location_id'");
         $row = $stmt !== false ? $stmt->fetch(PDO::FETCH_ASSOC) : false;
         if ($row === false) {

@@ -29,6 +29,7 @@ final class ClaimShareController
     {
         self::ensureDb();
         SchemaPatch::ensureDeviceDisplayName();
+        SchemaPatch::ensureDeviceType();
         $auth = AuthService::requireUser(null, false);
         $body = Request::jsonBody();
 
@@ -52,7 +53,7 @@ final class ClaimShareController
         $rotate = !empty($body['rotate']) || Request::queryInt('rotate', 0) === 1;
         $pdo = Database::pdo();
         $stmt = $pdo->prepare(
-            'SELECT id, serial, status, owner_user_id, device_token_hash,
+            'SELECT id, serial, device_type, status, owner_user_id, device_token_hash,
                     claim_secret_hash, claim_expires_at, claim_used_at
              FROM devices WHERE id = :id LIMIT 1 FOR UPDATE'
         );
@@ -80,6 +81,7 @@ final class ClaimShareController
                     Response::json(self::claimSuccessPayload(
                         $deviceId,
                         (string) $row['serial'],
+                        (string) ($row['device_type'] ?? 'lynx_led'),
                         $status,
                         $callerId,
                         null
@@ -104,6 +106,7 @@ final class ClaimShareController
                 Response::json(self::claimSuccessPayload(
                     $deviceId,
                     (string) $row['serial'],
+                    (string) ($row['device_type'] ?? 'lynx_led'),
                     $status,
                     $callerId,
                     $token
@@ -169,6 +172,7 @@ final class ClaimShareController
         Response::json(self::claimSuccessPayload(
             $deviceId,
             (string) $row['serial'],
+            (string) ($row['device_type'] ?? 'lynx_led'),
             'claimed',
             $callerId,
             $token
@@ -523,6 +527,7 @@ final class ClaimShareController
     private static function claimSuccessPayload(
         string $deviceId,
         string $serial,
+        string $deviceType,
         string $status,
         string $ownerUserId,
         ?string $deviceToken
@@ -531,11 +536,13 @@ final class ClaimShareController
         $out = [
             'device_id' => $deviceId,
             'serial' => $serial,
+            'device_type' => $deviceType,
             'status' => $status,
             'owner_user_id' => $ownerUserId,
             'provisioning' => [
-                'mode' => 'softap',
-                'ap_ssid_prefix' => 'Lynx-',
+                // Bluetooth LE handoff (ESP32+). SoftAP is legacy; ESP8266 BLE shortfall ignored — fleet → ESP32.
+                'mode' => 'bluetooth',
+                'ble_name_prefix' => 'Lynx-',
                 'http' => [
                     'api_base' => $appBase,
                     'device_id' => $deviceId,

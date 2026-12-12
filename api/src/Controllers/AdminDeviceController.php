@@ -30,11 +30,12 @@ final class AdminDeviceController
     {
         self::ensureDb();
         SchemaPatch::ensureDeviceDisplayName();
+        SchemaPatch::ensureDeviceType();
         AuthService::requireUser(['administrator', 'operator']);
         $pdo = Database::pdo();
 
         $stmt = $pdo->query(
-            "SELECT d.id, d.serial, d.display_name, d.status, d.owner_user_id, d.firmware_version,
+            "SELECT d.id, d.serial, d.device_type, d.display_name, d.status, d.owner_user_id, d.firmware_version,
                     d.last_seen_at, d.claimed_at, d.created_at, d.hw_revision, d.notes,
                     u.email AS owner_email, u.display_name AS owner_display_name
              FROM devices d
@@ -49,6 +50,7 @@ final class AdminDeviceController
             $devices[] = [
                 'id' => strtolower((string) $row['id']),
                 'serial' => $row['serial'],
+                'device_type' => $row['device_type'] ?? 'lynx_led',
                 'display_name' => $row['display_name'],
                 'status' => $row['status'],
                 'owner_user_id' => $row['owner_user_id'],
@@ -71,6 +73,7 @@ final class AdminDeviceController
     {
         self::ensureDb();
         SchemaPatch::ensureDeviceDisplayName();
+        SchemaPatch::ensureDeviceType();
         $auth = AuthService::requireUser(['administrator', 'operator']);
         $body = Request::jsonBody();
 
@@ -91,6 +94,18 @@ final class AdminDeviceController
             $hw = null;
         }
 
+        $deviceType = isset($body['device_type']) ? strtolower(trim((string) $body['device_type'])) : 'lynx_led';
+        if ($deviceType === '') {
+            $deviceType = 'lynx_led';
+        }
+        if (!in_array($deviceType, SchemaPatch::knownDeviceTypes(), true)) {
+            Response::error(
+                'invalid_device_type',
+                'device_type must be one of: ' . implode(', ', SchemaPatch::knownDeviceTypes()),
+                400
+            );
+        }
+
         $pdo = Database::pdo();
         $check = $pdo->prepare('SELECT id FROM devices WHERE serial = :serial LIMIT 1');
         $check->execute([':serial' => $serial]);
@@ -105,18 +120,19 @@ final class AdminDeviceController
 
         $stmt = $pdo->prepare(
             'INSERT INTO devices
-                (id, serial, hw_revision, status, owner_user_id, device_token_hash,
+                (id, serial, device_type, hw_revision, status, owner_user_id, device_token_hash,
                  claim_secret_hash, claim_expires_at, claim_used_at, notes,
                  firmware_version, last_seen_at, claimed_at, created_at, updated_at,
                  created_by_user_id)
              VALUES
-                (:id, :serial, :hw_revision, :status, NULL, NULL,
+                (:id, :serial, :device_type, :hw_revision, :status, NULL, NULL,
                  :claim_secret_hash, :claim_expires_at, NULL, :notes,
                  NULL, NULL, NULL, :created_at, :updated_at, :created_by_user_id)'
         );
         $stmt->execute([
             ':id' => $deviceId,
             ':serial' => $serial,
+            ':device_type' => $deviceType,
             ':hw_revision' => $hw,
             ':status' => 'pre_provisioned',
             ':claim_secret_hash' => DeviceAuth::hashToken($claimSecret),
@@ -146,6 +162,7 @@ final class AdminDeviceController
 
         Activity::log('device.registered', $auth['user']['id'], $deviceId, [
             'serial' => $serial,
+            'device_type' => $deviceType,
         ]);
 
         $appBase = rtrim((string) Config::get('app_base', 'https://www.typhooneight.com/lynx_led'), '/');
@@ -155,6 +172,7 @@ final class AdminDeviceController
         Response::json([
             'device_id' => $deviceId,
             'serial' => $serial,
+            'device_type' => $deviceType,
             'status' => 'pre_provisioned',
             'claim' => [
                 'secret' => $claimSecret,
@@ -163,6 +181,7 @@ final class AdminDeviceController
             ],
             'provisioning_blob' => [
                 'device_id' => $deviceId,
+                'device_type' => $deviceType,
                 'claim_secret' => $claimSecret,
                 'api_base' => $appBase,
             ],

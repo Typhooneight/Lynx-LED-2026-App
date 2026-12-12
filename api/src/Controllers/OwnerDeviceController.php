@@ -28,6 +28,7 @@ final class OwnerDeviceController
     {
         self::ensureDb();
         SchemaPatch::ensureDeviceDisplayName();
+        SchemaPatch::ensureDeviceType();
         SchemaPatch::ensureHomeLocations();
         $auth = AuthService::requireUser(null, false);
         $pdo = Database::pdo();
@@ -37,7 +38,7 @@ final class OwnerDeviceController
 
         if ($isStaff) {
             $stmt = $pdo->prepare(
-                "SELECT d.id, d.serial, d.display_name, d.location_id, d.status, d.owner_user_id, d.firmware_version,
+                "SELECT d.id, d.serial, d.device_type, d.display_name, d.location_id, d.status, d.owner_user_id, d.firmware_version,
                         d.last_seen_at, d.notes, d.hw_revision,
                         s.master_level, s.power_on, s.active_preset, s.fade_ms, s.updated_at AS state_updated_at,
                         CASE
@@ -58,7 +59,7 @@ final class OwnerDeviceController
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } else {
             $stmt = $pdo->prepare(
-                "SELECT d.id, d.serial, d.display_name, d.location_id, d.status, d.owner_user_id, d.firmware_version,
+                "SELECT d.id, d.serial, d.device_type, d.display_name, d.location_id, d.status, d.owner_user_id, d.firmware_version,
                         d.last_seen_at, d.notes, d.hw_revision,
                         s.master_level, s.power_on, s.active_preset, s.fade_ms, s.updated_at AS state_updated_at,
                         CASE WHEN d.owner_user_id = :uid THEN 'owner' ELSE 'shared' END AS access
@@ -106,6 +107,7 @@ final class OwnerDeviceController
             Response::json([
                 'device_id' => $deviceId,
                 'serial' => $ctx['device']['serial'],
+                'device_type' => $ctx['device']['device_type'] ?? 'lynx_led',
                 'status' => $ctx['device']['status'],
                 'access' => $ctx['access'],
                 'state' => [
@@ -124,6 +126,7 @@ final class OwnerDeviceController
         Response::json([
             'device_id' => $deviceId,
             'serial' => $ctx['device']['serial'],
+            'device_type' => $ctx['device']['device_type'] ?? 'lynx_led',
             'display_name' => $ctx['device']['display_name'] ?? null,
             'status' => $ctx['device']['status'],
             'access' => $ctx['access'],
@@ -725,6 +728,7 @@ final class OwnerDeviceController
         return [
             'id' => strtolower((string) $row['id']),
             'serial' => $row['serial'],
+            'device_type' => $row['device_type'] ?? 'lynx_led',
             'display_name' => $row['display_name'] ?? null,
             'location_id' => isset($row['location_id']) && $row['location_id'] !== null
                 ? strtolower((string) $row['location_id'])
