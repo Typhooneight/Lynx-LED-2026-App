@@ -162,7 +162,7 @@ Auth on every device route: `Authorization: Bearer <device_token>` (or `X-Device
 | POST | `/lynx_led/api/devices/{device_id}/shares/accept` | Invitee accept |
 | POST | `/lynx_led/api/devices/{device_id}/shares/revoke` | Revoke invite or share |
 | GET | `/lynx_led/api/admin/devices` | Staff inventory (status / serial / owner) |
-| POST | `/lynx_led/api/admin/devices/register` | Admin / Operator — pre-provision + claim secret once |
+| POST | `/lynx_led/api/admin/devices/register` | Admin / Operator — pre-provision + claim secret once (`device_type`: `lynx_led` \| `lynx_poolman`) |
 | POST | `/lynx_led/api/admin/devices/{device_id}/reissue-claim` | Admin / Operator — rotate claim secret + return claim QR URL once |
 | POST | `/lynx_led/api/admin/devices/{device_id}/issue-token` | Admin / Operator — mint `device_token` once (smoke / SoftAP) |
 | POST | `/lynx_led/api/admin/devices/{device_id}/commands` | Admin / Operator — same enqueue |
@@ -187,10 +187,10 @@ Admin UI: `/lynx_led/admin/ota` — scans GitHub Releases and auto-selects the l
 First bring-up flash from Chrome/Edge: [`docs/admin-usb-web-serial.md`](docs/admin-usb-web-serial.md).  
 Admin UI: `/lynx_led/admin/flash` (`esptool-js` + Web Serial). Safari unsupported.
 
-### SoftAP Wi‑Fi handoff (post-claim)
+### Device type + Bluetooth provision
 
-After claim (or lab Issue device token), the SPA guides SoftAP provision: join `Lynx-XXXX`, POST Wi‑Fi + `device_token` + `api_base` to `http://192.168.4.1/`.  
-Details: [`docs/softap-wifi-handoff.md`](docs/softap-wifi-handoff.md). Token stays in memory only.
+- `devices.device_type` (`lynx_led` \| `lynx_poolman`) — [`docs/device-type.md`](docs/device-type.md).
+- Claim returns `provisioning.mode = "bluetooth"` (`ble_name_prefix: Lynx-`). SoftAP is **legacy** (ESP8266) — [`docs/softap-wifi-handoff.md`](docs/softap-wifi-handoff.md).
 
 ---
 
@@ -200,7 +200,7 @@ Details: [`docs/softap-wifi-handoff.md`](docs/softap-wifi-handoff.md). Token sta
 |-------|---------|
 | `/lynx_led/` | Home |
 | `/lynx_led/login` · `/oauth/callback` · `/register` · `/change-password` | Auth (OAuth buttons when configured) |
-| `/lynx_led/claim?d=&c=&v=1` | Claim QR deep link → SoftAP Wi‑Fi handoff |
+| `/lynx_led/claim?d=&c=&v=1` | Claim QR deep link → Bluetooth Wi‑Fi handoff (SoftAP legacy) |
 | `/lynx_led/share?d=&i=&v=1` | Share invite accept |
 | `/lynx_led/levels` | Channel + master controls; save to preset; enqueue cmds |
 | `/lynx_led/presets` | OFF + 12 presets, fade, recall |

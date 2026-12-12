@@ -24,7 +24,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.14.0-google-native',
+            'version' => '0.15.0-device-type-ble',
             'app_base' => Config::get('app_base'),
             'db' => [
                 'name_set' => $dbName !== '',

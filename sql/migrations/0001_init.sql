@@ -57,6 +57,7 @@ CREATE TABLE sessions (
 CREATE TABLE devices (
   id                 CHAR(36)     NOT NULL,
   serial             VARCHAR(32)  NOT NULL,
+  device_type        VARCHAR(32)  NOT NULL DEFAULT 'lynx_led',
   hw_revision        VARCHAR(64)  NULL,
   status             ENUM(
                        'pre_provisioned', 'claimed', 'online', 'offline',
@@ -78,6 +79,7 @@ CREATE TABLE devices (
   UNIQUE KEY ux_devices_serial (serial),
   KEY ix_devices_owner (owner_user_id),
   KEY ix_devices_status (status),
+  KEY ix_devices_device_type (device_type),
   CONSTRAINT fk_devices_owner FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE SET NULL,
   CONSTRAINT fk_devices_created_by FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

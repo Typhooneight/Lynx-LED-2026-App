@@ -24,10 +24,11 @@ final class DeviceAccess
         }
 
         SchemaPatch::ensureDeviceDisplayName();
+        SchemaPatch::ensureDeviceType();
         SchemaPatch::ensureHomeLocations();
         $pdo = Database::pdo();
         $stmt = $pdo->prepare(
-            'SELECT id, serial, display_name, location_id, status, owner_user_id, firmware_version, last_seen_at,
+            'SELECT id, serial, device_type, display_name, location_id, status, owner_user_id, firmware_version, last_seen_at,
                     claimed_at, created_at, updated_at, notes, hw_revision
              FROM devices WHERE id = :id LIMIT 1'
         );
