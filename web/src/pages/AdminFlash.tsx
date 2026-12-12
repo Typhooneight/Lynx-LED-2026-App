@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
+  addFirmwareRepository,
   fetchFirmwareReleaseBin,
   issueDeviceToken,
   listFirmwareReleases,
   registerDevice,
+  removeFirmwareRepository,
+  resetFirmwareRepositories,
   type FirmwareFlashDefaults,
   type FirmwareRelease,
   type FirmwareRepository,
@@ -118,9 +121,71 @@ export default function AdminFlash() {
   const [issuedToken, setIssuedToken] = useState<string | null>(null)
   const [regMsg, setRegMsg] = useState<string | null>(null)
 
+  const [repoBusy, setRepoBusy] = useState(false)
+  const [repoMsg, setRepoMsg] = useState<string | null>(null)
+  const [newDeviceType, setNewDeviceType] = useState('')
+  const [newLabel, setNewLabel] = useState('')
+  const [newFullName, setNewFullName] = useState('Typhooneight/')
+  const [newBinPrefix, setNewBinPrefix] = useState('')
+  const [newHwRevision, setNewHwRevision] = useState('')
+  const [newChip, setNewChip] = useState('ESP8266')
+
   const selectedRepo = useMemo(
     () => repositories.find((r) => r.device_type === deviceType) ?? null,
     [repositories, deviceType],
+  )
+
+  const applyCatalog = useCallback(
+    (
+      repos: FirmwareRepository[],
+      preferredType?: string,
+      flat?: {
+        repo?: string
+        flash_defaults?: FirmwareFlashDefaults | null
+        releases?: FirmwareRelease[]
+        warning?: string | null
+        device_type?: string
+      },
+    ) => {
+      setRepositories(repos)
+      const initialType =
+        (preferredType && repos.some((r) => r.device_type === preferredType) && preferredType) ||
+        (flat?.device_type && repos.some((r) => r.device_type === flat.device_type)
+          ? flat.device_type
+          : null) ||
+        repos[0]?.device_type ||
+        'lynx_led'
+      const active = repos.find((r) => r.device_type === initialType) ?? null
+      setDeviceType(initialType)
+      setRepo(active?.full_name ?? flat?.repo ?? '')
+      setFlashDefaults(active?.flash_defaults ?? flat?.flash_defaults ?? null)
+      setHwRevision(active?.hw_revision ?? 'esp8266-pwm-v1')
+      const nextReleases = active?.releases ?? flat?.releases ?? []
+      setReleases(nextReleases)
+      setReleaseWarning(active?.warning ?? flat?.warning ?? null)
+      if (nextReleases.length > 0) {
+        setSelectedTag(nextReleases[0].tag)
+        setSource('release')
+      } else {
+        setSelectedTag('')
+        setSource('local')
+      }
+    },
+    [],
+  )
+
+  const reloadCatalog = useCallback(
+    async (preferredType?: string) => {
+      const res = await listFirmwareReleases(preferredType)
+      if (res.error) {
+        setLoadError(res.message ?? res.error)
+        return false
+      }
+      setLoadError(null)
+      applyCatalog(res.repositories ?? [], preferredType ?? res.device_type, res)
+      return true
+    },
+    [applyCatalog],
   )
 
   useEffect(() => {
@@ -165,31 +230,12 @@ export default function AdminFlash() {
         return
       }
       setLoadError(null)
-      const repos = res.repositories ?? []
-      setRepositories(repos)
-      const initialType =
-        repos.find((r) => r.device_type === res.device_type)?.device_type ??
-        repos[0]?.device_type ??
-        'lynx_led'
-      const active = repos.find((r) => r.device_type === initialType) ?? null
-      setDeviceType(initialType)
-      setRepo(active?.full_name ?? res.repo)
-      setFlashDefaults(active?.flash_defaults ?? res.flash_defaults)
-      setHwRevision(active?.hw_revision ?? 'esp8266-pwm-v1')
-      setReleases(active?.releases ?? res.releases)
-      setReleaseWarning(active?.warning ?? res.warning ?? null)
-      if ((active?.releases ?? res.releases).length > 0) {
-        setSelectedTag((active?.releases ?? res.releases)[0].tag)
-        setSource('release')
-      } else {
-        setSource('local')
-        setSelectedTag('')
-      }
+      applyCatalog(res.repositories ?? [], res.device_type, res)
     })
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [applyCatalog])
 
   function onDeviceTypeChange(next: string) {
     setDeviceType(next)
@@ -197,15 +243,97 @@ export default function AdminFlash() {
     setRepo(active?.full_name ?? '')
     setFlashDefaults(active?.flash_defaults ?? null)
     setHwRevision(active?.hw_revision ?? 'esp8266-pwm-v1')
-    setReleases(active?.releases ?? [])
+    const nextReleases = active?.releases ?? []
+    setReleases(nextReleases)
     setReleaseWarning(active?.warning ?? null)
     setLocalFile(null)
-    if (active && active.releases.length > 0) {
-      setSelectedTag(active.releases[0].tag)
+    if (nextReleases.length > 0) {
+      setSelectedTag(nextReleases[0].tag)
       setSource('release')
     } else {
       setSelectedTag('')
       setSource('local')
+    }
+  }
+
+  async function onAddRepository(e: FormEvent) {
+    e.preventDefault()
+    if (repoBusy) return
+    setRepoBusy(true)
+    setRepoMsg(null)
+    try {
+      const res = await addFirmwareRepository({
+        device_type: newDeviceType.trim(),
+        label: newLabel.trim() || undefined,
+        full_name: newFullName.trim(),
+        bin_prefix: newBinPrefix.trim(),
+        hw_revision: newHwRevision.trim() || undefined,
+        chip: newChip,
+      })
+      if (res.error || !res.ok) {
+        setRepoMsg(res.message ?? res.error ?? 'Add repository failed')
+        return
+      }
+      const addedType = res.repository?.device_type ?? newDeviceType.trim()
+      setRepoMsg(`Added ${res.repository?.full_name ?? addedType}`)
+      setNewDeviceType('')
+      setNewLabel('')
+      setNewFullName('Typhooneight/')
+      setNewBinPrefix('')
+      setNewHwRevision('')
+      await reloadCatalog(addedType)
+    } finally {
+      setRepoBusy(false)
+    }
+  }
+
+  async function onRemoveRepository(type: string) {
+    if (repoBusy || busy) return
+    const row = repositories.find((r) => r.device_type === type)
+    const label = row ? `${row.label} (${row.full_name})` : type
+    if (!window.confirm(`Remove firmware repository ${label} from the search list?`)) {
+      return
+    }
+    setRepoBusy(true)
+    setRepoMsg(null)
+    try {
+      const res = await removeFirmwareRepository(type)
+      if (res.error || !res.ok) {
+        setRepoMsg(res.message ?? res.error ?? 'Remove failed')
+        return
+      }
+      setRepoMsg(`Removed ${res.removed?.full_name ?? type}`)
+      const prefer =
+        type === deviceType
+          ? res.repositories?.[0]?.device_type
+          : deviceType
+      await reloadCatalog(prefer)
+    } finally {
+      setRepoBusy(false)
+    }
+  }
+
+  async function onResetRepositories() {
+    if (repoBusy || busy) return
+    if (
+      !window.confirm(
+        'Reset firmware repository list to built-in Lynx LED + Lynx PoolMan entries?',
+      )
+    ) {
+      return
+    }
+    setRepoBusy(true)
+    setRepoMsg(null)
+    try {
+      const res = await resetFirmwareRepositories()
+      if (res.error || !res.ok) {
+        setRepoMsg(res.message ?? res.error ?? 'Reset failed')
+        return
+      }
+      setRepoMsg('Restored built-in firmware repositories')
+      await reloadCatalog('lynx_led')
+    } finally {
+      setRepoBusy(false)
     }
   }
 
@@ -403,26 +531,30 @@ export default function AdminFlash() {
         <p className="form-error">Could not list releases: {loadError}</p>
       ) : null}
 
-      {repositories.length > 0 ? (
-        <div className="flash-panel">
-          <h2 className="subhead">Firmware repositories</h2>
-          <p className="muted-note">
-            Ace Host searches these GitHub repos for Release <code>.bin</code> assets (mapped per{' '}
-            <code>device_type</code>; same mapping unblocks per-type OTA later).
-          </p>
+      <div className="flash-panel">
+        <h2 className="subhead">Firmware repositories</h2>
+        <p className="muted-note">
+          Ace Host searches these GitHub repos for Release <code>.bin</code> assets (mapped per{' '}
+          <code>device_type</code>). Add or remove entries; the list is stored in Ace Host{' '}
+          <code>app_settings</code>.
+        </p>
+        {repositories.length === 0 ? (
+          <p className="muted-note">No repositories configured — add one below or restore defaults.</p>
+        ) : (
           <ul className="flash-repo-list">
             {repositories.map((r) => (
-              <li key={r.device_type}>
+              <li key={r.device_type} className="flash-repo-row">
                 <button
                   type="button"
                   className={
                     r.device_type === deviceType ? 'flash-repo-item active' : 'flash-repo-item'
                   }
-                  disabled={busy}
+                  disabled={busy || repoBusy}
                   onClick={() => onDeviceTypeChange(r.device_type)}
                 >
                   <span className="flash-repo-type">
                     <code>{r.device_type}</code> · {r.label}
+                    {r.builtin ? ' · built-in' : ''}
                   </span>
                   <a
                     href={r.html_url}
@@ -433,15 +565,105 @@ export default function AdminFlash() {
                     {r.full_name}
                   </a>
                   <span className="muted-note">
-                    {r.releases.length} release{r.releases.length === 1 ? '' : 's'}
-                    {r.warning ? ' · warning' : ''}
+                    {(r.releases?.length ?? 0)} release{(r.releases?.length ?? 0) === 1 ? '' : 's'}
+                    {r.warning ? ' · warning' : ''} · prefix <code>{r.bin_prefix}*</code>
                   </span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary flash-repo-remove"
+                  disabled={busy || repoBusy}
+                  onClick={() => void onRemoveRepository(r.device_type)}
+                >
+                  Remove
                 </button>
               </li>
             ))}
           </ul>
-        </div>
-      ) : null}
+        )}
+
+        <form className="auth-form flash-repo-add" onSubmit={(e) => void onAddRepository(e)}>
+          <h3 className="subhead">Add repository</h3>
+          <label>
+            Device type
+            <input
+              type="text"
+              value={newDeviceType}
+              onChange={(e) => setNewDeviceType(e.target.value.toLowerCase())}
+              placeholder="lynx_led"
+              disabled={repoBusy || busy}
+              required
+            />
+          </label>
+          <label>
+            Label (optional)
+            <input
+              type="text"
+              value={newLabel}
+              onChange={(e) => setNewLabel(e.target.value)}
+              placeholder="Lynx LED"
+              disabled={repoBusy || busy}
+            />
+          </label>
+          <label>
+            GitHub owner/repo
+            <input
+              type="text"
+              value={newFullName}
+              onChange={(e) => setNewFullName(e.target.value)}
+              placeholder="Typhooneight/Lynx-LED-2026-Firmware"
+              disabled={repoBusy || busy}
+              required
+            />
+          </label>
+          <label>
+            Bin asset prefix
+            <input
+              type="text"
+              value={newBinPrefix}
+              onChange={(e) => setNewBinPrefix(e.target.value)}
+              placeholder="lynx-led-esp8266-"
+              disabled={repoBusy || busy}
+              required
+            />
+          </label>
+          <label>
+            HW revision (optional)
+            <input
+              type="text"
+              value={newHwRevision}
+              onChange={(e) => setNewHwRevision(e.target.value)}
+              placeholder="esp8266-pwm-v1"
+              disabled={repoBusy || busy}
+            />
+          </label>
+          <label>
+            Chip defaults
+            <select
+              value={newChip}
+              onChange={(e) => setNewChip(e.target.value)}
+              disabled={repoBusy || busy}
+            >
+              <option value="ESP8266">ESP8266</option>
+              <option value="ESP32-S3">ESP32-S3</option>
+            </select>
+          </label>
+          <div className="control-actions">
+            <button type="submit" className="btn-primary" disabled={repoBusy || busy}>
+              {repoBusy ? 'Saving…' : 'Add repository'}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={repoBusy || busy}
+              onClick={() => void onResetRepositories()}
+            >
+              Restore defaults
+            </button>
+          </div>
+          {repoMsg ? <p className="status-line">{repoMsg}</p> : null}
+        </form>
+      </div>
 
       {releaseWarning ? <p className="muted-note flash-warning">{releaseWarning}</p> : null}
 

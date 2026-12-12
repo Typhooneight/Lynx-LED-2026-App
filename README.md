@@ -172,6 +172,9 @@ Auth on every device route: `Authorization: Bearer <device_token>` (or `X-Device
 | POST | `/lynx_led/api/admin/ota/targets/{id}/deactivate` | Deactivate active target |
 | GET | `/lynx_led/api/admin/firmware/releases` | Staff — firmware repos + Release `.bin` list per `device_type` |
 | GET | `/lynx_led/api/admin/firmware/releases/{tag}/bin?device_type=` | Staff — proxy-stream Release `.bin` for that product |
+| POST | `/lynx_led/api/admin/firmware/repositories` | Staff — add a firmware source repo |
+| DELETE | `/lynx_led/api/admin/firmware/repositories/{device_type}` | Staff — remove a firmware source repo |
+| POST | `/lynx_led/api/admin/firmware/repositories/reset` | Staff — restore built-in LED + PoolMan repos |
 
 Never put device tokens or claim secrets in git, PR bodies, or public docs.
 

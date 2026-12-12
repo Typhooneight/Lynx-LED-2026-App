@@ -3,96 +3,40 @@ declare(strict_types=1);
 
 namespace Lynx\Controllers;
 
+use Lynx\Activity;
 use Lynx\Auth\AuthService;
 use Lynx\Config;
+use Lynx\FirmwareReposStore;
 use Lynx\Request;
 use Lynx\Response;
-use Lynx\SchemaPatch;
+use InvalidArgumentException;
 
 /**
  * Staff helpers for USB Web Serial flashing: list GitHub Release .bin assets
  * per device_type and proxy download (avoids browser CORS on githubusercontent).
+ * Repository list is editable (add/remove) and stored in app_settings.
  */
 final class AdminFirmwareController
 {
-    private const DEFAULT_OWNER = 'Typhooneight';
     private const MAX_BYTES = 8_000_000;
-
-    /**
-     * Built-in firmware source catalog (repo + asset prefix + flash defaults).
-     * Config may override owner/repo per device_type under firmware.repos.{type}.
-     *
-     * @return array<string, array{
-     *   label: string,
-     *   github_owner: string,
-     *   github_repo: string,
-     *   bin_prefix: string,
-     *   hw_revision: string,
-     *   flash_defaults: array<string, mixed>
-     * }>
-     */
-    private static function productCatalog(): array
-    {
-        return [
-            'lynx_led' => [
-                'label' => 'Lynx LED',
-                'github_owner' => self::DEFAULT_OWNER,
-                'github_repo' => 'Lynx-LED-2026-Firmware',
-                'bin_prefix' => 'lynx-led-esp8266-',
-                'hw_revision' => 'esp8266-pwm-v1',
-                'flash_defaults' => [
-                    'chip' => 'ESP8266',
-                    'board' => 'nodemcuv2',
-                    'flash_mode' => 'dio',
-                    'flash_freq' => '40m',
-                    'flash_size' => '4MB',
-                    'flash_offset' => '0x0',
-                    'baudrate' => 115200,
-                    'upload_baudrate' => 921600,
-                    'boot_note' =>
-                        'Most NodeMCU boards auto-enter bootloader via DTR/RTS. '
-                        . 'If connect fails, hold FLASH (GPIO0) and tap RESET, then retry.',
-                ],
-            ],
-            'lynx_poolman' => [
-                'label' => 'Lynx PoolMan',
-                'github_owner' => self::DEFAULT_OWNER,
-                'github_repo' => 'Lynx-PoolMan-2026-Firmware',
-                'bin_prefix' => 'lynx-poolman-esp32s3-',
-                'hw_revision' => 'esp32s3-poolman-v1',
-                'flash_defaults' => [
-                    'chip' => 'ESP32-S3',
-                    'board' => 'esp32-s3-devkitc-1',
-                    'flash_mode' => 'qio',
-                    'flash_freq' => '80m',
-                    'flash_size' => '16MB',
-                    'flash_offset' => '0x0',
-                    'baudrate' => 115200,
-                    'upload_baudrate' => 921600,
-                    'boot_note' =>
-                        'ESP32-S3 USB-CDC boards usually auto-reset into the bootloader. '
-                        . 'If connect stalls, hold BOOT and tap RESET, then retry.',
-                ],
-            ],
-        ];
-    }
 
     /** GET /api/admin/firmware/releases — repositories + releases (optional ?device_type=). */
     public static function listReleases(): void
     {
         AuthService::requireUser(['administrator', 'operator']);
         $hasToken = self::githubToken() !== null;
-        $requested = self::requestedDeviceType();
+        $catalog = FirmwareReposStore::list();
+        $requested = self::requestedDeviceType($catalog);
 
         $repositories = [];
-        foreach (SchemaPatch::knownDeviceTypes() as $deviceType) {
-            $meta = self::resolveProduct($deviceType);
-            if ($meta === null) {
+        foreach ($catalog as $meta) {
+            $deviceType = (string) ($meta['device_type'] ?? '');
+            if ($deviceType === '') {
                 continue;
             }
-            $owner = $meta['github_owner'];
-            $repo = $meta['github_repo'];
-            $binPrefix = $meta['bin_prefix'];
+            $owner = (string) $meta['github_owner'];
+            $repo = (string) $meta['github_repo'];
+            $binPrefix = (string) $meta['bin_prefix'];
 
             $url = sprintf(
                 'https://api.github.com/repos/%s/%s/releases?per_page=20',
@@ -124,14 +68,17 @@ final class AdminFirmwareController
 
             $repositories[] = [
                 'device_type' => $deviceType,
-                'label' => $meta['label'],
+                'label' => (string) ($meta['label'] ?? $deviceType),
                 'owner' => $owner,
                 'repo' => $repo,
                 'full_name' => $owner . '/' . $repo,
                 'html_url' => 'https://github.com/' . rawurlencode($owner) . '/' . rawurlencode($repo),
                 'bin_prefix' => $binPrefix,
-                'hw_revision' => $meta['hw_revision'],
-                'flash_defaults' => $meta['flash_defaults'],
+                'hw_revision' => (string) ($meta['hw_revision'] ?? ''),
+                'flash_defaults' => is_array($meta['flash_defaults'] ?? null)
+                    ? $meta['flash_defaults']
+                    : FirmwareReposStore::flashDefaultsForChip('ESP8266'),
+                'builtin' => !empty($meta['builtin']),
                 'releases' => $releases,
                 'warning' => $warning,
                 'github_status' => $fetched['status'],
@@ -163,25 +110,93 @@ final class AdminFirmwareController
     }
 
     /**
+     * POST /api/admin/firmware/repositories
+     * Body: device_type, label?, github_owner|owner, github_repo|repo|full_name,
+     *       bin_prefix, hw_revision?, chip? (ESP8266|ESP32-S3)
+     */
+    public static function addRepository(): void
+    {
+        $auth = AuthService::requireUser(['administrator', 'operator']);
+        $body = Request::jsonBody();
+        try {
+            $result = FirmwareReposStore::add($body, $auth['user']['id'] ?? null);
+        } catch (InvalidArgumentException $e) {
+            Response::error('invalid_repository', $e->getMessage(), 400);
+        }
+
+        Activity::log('firmware.repository_added', $auth['user']['id'] ?? null, null, [
+            'device_type' => $result['item']['device_type'],
+            'full_name' => $result['item']['github_owner'] . '/' . $result['item']['github_repo'],
+        ]);
+
+        Response::json([
+            'ok' => true,
+            'repository' => self::publicRepoRow($result['item']),
+            'repositories' => array_map([self::class, 'publicRepoRow'], $result['items']),
+        ], 201);
+    }
+
+    /** DELETE /api/admin/firmware/repositories/{device_type} */
+    public static function removeRepository(): void
+    {
+        $auth = AuthService::requireUser(['administrator', 'operator']);
+        $deviceType = Request::routeParam('device_type');
+        if ($deviceType === null || trim($deviceType) === '') {
+            Response::error('invalid_device_type', 'device_type is required', 400);
+        }
+        try {
+            $result = FirmwareReposStore::remove(trim($deviceType), $auth['user']['id'] ?? null);
+        } catch (InvalidArgumentException $e) {
+            Response::error('not_found', $e->getMessage(), 404);
+        }
+
+        Activity::log('firmware.repository_removed', $auth['user']['id'] ?? null, null, [
+            'device_type' => $result['removed']['device_type'],
+            'full_name' => $result['removed']['github_owner'] . '/' . $result['removed']['github_repo'],
+        ]);
+
+        Response::json([
+            'ok' => true,
+            'removed' => self::publicRepoRow($result['removed']),
+            'repositories' => array_map([self::class, 'publicRepoRow'], $result['items']),
+        ]);
+    }
+
+    /** POST /api/admin/firmware/repositories/reset — restore built-in LED + PoolMan entries. */
+    public static function resetRepositories(): void
+    {
+        $auth = AuthService::requireUser(['administrator', 'operator']);
+        $items = FirmwareReposStore::resetToDefaults($auth['user']['id'] ?? null);
+        Activity::log('firmware.repositories_reset', $auth['user']['id'] ?? null, null, [
+            'count' => count($items),
+        ]);
+        Response::json([
+            'ok' => true,
+            'repositories' => array_map([self::class, 'publicRepoRow'], $items),
+        ]);
+    }
+
+    /**
      * GET /api/admin/firmware/releases/{tag}/bin?device_type=
      * Streams the Release .bin for the given tag (staff session required).
      */
     public static function downloadBin(): void
     {
         AuthService::requireUser(['administrator', 'operator']);
-        $deviceType = self::requestedDeviceType();
-        $meta = self::resolveProduct($deviceType);
+        $catalog = FirmwareReposStore::list();
+        $deviceType = self::requestedDeviceType($catalog);
+        $meta = FirmwareReposStore::get($deviceType);
         if ($meta === null) {
             Response::error(
                 'invalid_device_type',
-                'device_type must be one of: ' . implode(', ', SchemaPatch::knownDeviceTypes()),
+                'device_type must be one of the configured firmware repositories',
                 400
             );
         }
 
-        $owner = $meta['github_owner'];
-        $repo = $meta['github_repo'];
-        $binPrefix = $meta['bin_prefix'];
+        $owner = (string) $meta['github_owner'];
+        $repo = (string) $meta['github_repo'];
+        $binPrefix = (string) $meta['bin_prefix'];
 
         $tag = Request::routeParam('tag');
         if ($tag === null || trim($tag) === '') {
@@ -234,16 +249,26 @@ final class AdminFirmwareController
         self::streamBinary($binUrl, $binName ?? ($binPrefix . $tag . '.bin'));
     }
 
-    private static function requestedDeviceType(): string
+    /**
+     * @param list<array<string, mixed>> $catalog
+     */
+    private static function requestedDeviceType(array $catalog): string
     {
+        $types = [];
+        foreach ($catalog as $row) {
+            $t = (string) ($row['device_type'] ?? '');
+            if ($t !== '') {
+                $types[] = $t;
+            }
+        }
         $raw = isset($_GET['device_type']) ? strtolower(trim((string) $_GET['device_type'])) : '';
         if ($raw === '') {
-            return 'lynx_led';
+            return $types[0] ?? 'lynx_led';
         }
-        if (!in_array($raw, SchemaPatch::knownDeviceTypes(), true)) {
+        if ($types !== [] && !in_array($raw, $types, true)) {
             Response::error(
                 'invalid_device_type',
-                'device_type must be one of: ' . implode(', ', SchemaPatch::knownDeviceTypes()),
+                'device_type must be one of: ' . implode(', ', $types),
                 400
             );
         }
@@ -251,55 +276,27 @@ final class AdminFirmwareController
     }
 
     /**
-     * @return array{
-     *   label: string,
-     *   github_owner: string,
-     *   github_repo: string,
-     *   bin_prefix: string,
-     *   hw_revision: string,
-     *   flash_defaults: array<string, mixed>
-     * }|null
+     * @param array<string, mixed> $meta
+     * @return array<string, mixed>
      */
-    private static function resolveProduct(string $deviceType): ?array
+    private static function publicRepoRow(array $meta): array
     {
-        $catalog = self::productCatalog();
-        if (!isset($catalog[$deviceType])) {
-            return null;
-        }
-        $base = $catalog[$deviceType];
-
-        $globalOwner = trim((string) Config::get('firmware.github_owner', self::DEFAULT_OWNER));
-        if ($globalOwner === '') {
-            $globalOwner = self::DEFAULT_OWNER;
-        }
-
-        // Legacy single-repo keys still apply to lynx_led so existing config.local.php keeps working.
-        if ($deviceType === 'lynx_led') {
-            $legacyRepo = trim((string) Config::get('firmware.github_repo', $base['github_repo']));
-            if ($legacyRepo !== '') {
-                $base['github_repo'] = $legacyRepo;
-            }
-            $base['github_owner'] = $globalOwner;
-        } else {
-            $base['github_owner'] = $globalOwner;
-        }
-
-        $override = Config::get('firmware.repos.' . $deviceType, null);
-        if (is_array($override)) {
-            foreach (['github_owner', 'github_repo', 'bin_prefix', 'hw_revision', 'label'] as $key) {
-                if (isset($override[$key]) && is_string($override[$key]) && trim($override[$key]) !== '') {
-                    $base[$key] = trim($override[$key]);
-                }
-            }
-            if (isset($override['flash_defaults']) && is_array($override['flash_defaults'])) {
-                $base['flash_defaults'] = array_replace(
-                    $base['flash_defaults'],
-                    $override['flash_defaults']
-                );
-            }
-        }
-
-        return $base;
+        $owner = (string) ($meta['github_owner'] ?? '');
+        $repo = (string) ($meta['github_repo'] ?? '');
+        return [
+            'device_type' => (string) ($meta['device_type'] ?? ''),
+            'label' => (string) ($meta['label'] ?? ''),
+            'owner' => $owner,
+            'repo' => $repo,
+            'full_name' => $owner . '/' . $repo,
+            'html_url' => 'https://github.com/' . rawurlencode($owner) . '/' . rawurlencode($repo),
+            'bin_prefix' => (string) ($meta['bin_prefix'] ?? ''),
+            'hw_revision' => (string) ($meta['hw_revision'] ?? ''),
+            'flash_defaults' => is_array($meta['flash_defaults'] ?? null)
+                ? $meta['flash_defaults']
+                : FirmwareReposStore::flashDefaultsForChip('ESP8266'),
+            'builtin' => !empty($meta['builtin']),
+        ];
     }
 
     /**

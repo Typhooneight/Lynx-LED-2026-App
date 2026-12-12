@@ -101,5 +101,10 @@ The flash page lists **authorized** Web Serial ports (USB-UART bridges the brows
 |--------|------|---------|
 | GET | `/lynx_led/api/admin/firmware/releases` | List searched repos + releases (`?device_type=` selects flat compat fields) |
 | GET | `/lynx_led/api/admin/firmware/releases/{tag}/bin?device_type=` | Proxy-stream the Release `.bin` for that product |
+| POST | `/lynx_led/api/admin/firmware/repositories` | Add a repo (`device_type`, `full_name` or owner/repo, `bin_prefix`, optional `label` / `hw_revision` / `chip`) |
+| DELETE | `/lynx_led/api/admin/firmware/repositories/{device_type}` | Remove a repo from the search list |
+| POST | `/lynx_led/api/admin/firmware/repositories/reset` | Restore built-in LED + PoolMan entries |
+
+The editable list is stored in MySQL `app_settings` key `firmware.repositories`. Until first add/remove/reset, Ace Host uses built-in defaults (plus `config.local.php` overrides).
 
 Response includes `repositories[]` with `device_type`, `full_name`, `html_url`, `bin_prefix`, `hw_revision`, `flash_defaults`, `releases`, and optional `warning`.
