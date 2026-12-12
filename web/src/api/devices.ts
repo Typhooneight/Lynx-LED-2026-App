@@ -576,9 +576,34 @@ export type FirmwareFlashDefaults = {
   flash_freq: string
   flash_size: string
   flash_offset: string
+  flash_layout?: string
   baudrate: number
   upload_baudrate: number
   boot_note: string
+  parts?: Array<{ name: string; offset: string }>
+}
+
+export type FirmwareFlashPart = {
+  name: string
+  offset: string
+  size?: number | null
+  proxy_url: string
+}
+
+export type FirmwareFlashPartsResponse = {
+  ok?: boolean
+  device_type?: string
+  tag?: string
+  chip?: string
+  flash_mode?: string
+  flash_freq?: string
+  flash_size?: string
+  baudrate?: number
+  flash_layout?: string
+  parts?: FirmwareFlashPart[]
+  source?: string
+  error?: string
+  message?: string
 }
 
 export type FirmwareRepository = {
@@ -713,6 +738,45 @@ export async function fetchFirmwareReleaseBin(
   const qs = `?device_type=${encodeURIComponent(deviceType)}`
   const res = await apiFetch(
     `/admin/firmware/releases/${encodeURIComponent(tag)}/bin${qs}`,
+  )
+  if (!res.ok) {
+    const body = await parseJson(res)
+    return { error: body.error ?? 'download_failed', message: body.message }
+  }
+  const buf = await res.arrayBuffer()
+  return { data: new Uint8Array(buf) }
+}
+
+export async function fetchFirmwareFlashParts(
+  tag: string,
+  deviceType: string,
+): Promise<FirmwareFlashPartsResponse> {
+  const qs = `?device_type=${encodeURIComponent(deviceType)}`
+  const res = await apiFetch(
+    `/admin/firmware/releases/${encodeURIComponent(tag)}/flash-parts${qs}`,
+  )
+  const body = await parseJson<FirmwareFlashPartsResponse>(res)
+  if (!res.ok) {
+    return {
+      error: body.error ?? 'flash_parts_failed',
+      message: body.message,
+    }
+  }
+  return body
+}
+
+export async function fetchFirmwareReleaseAsset(
+  tag: string,
+  deviceType: string,
+  name: string,
+): Promise<{
+  data?: Uint8Array
+  error?: string
+  message?: string
+}> {
+  const qs = `?device_type=${encodeURIComponent(deviceType)}&name=${encodeURIComponent(name)}`
+  const res = await apiFetch(
+    `/admin/firmware/releases/${encodeURIComponent(tag)}/asset${qs}`,
   )
   if (!res.ok) {
     const body = await parseJson(res)

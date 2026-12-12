@@ -6,12 +6,12 @@ Flash Lynx Devices firmware from the Ace Host admin SPA using the browser **Web 
 
 Firmware sources are mapped **per `device_type`**:
 
-| `device_type` | Product | Repo | Asset prefix | Default MCU |
-|---------------|---------|------|--------------|-------------|
-| `lynx_led` | Lynx LED | [Lynx-LED-2026-Firmware](https://github.com/Typhooneight/Lynx-LED-2026-Firmware) | `lynx-led-esp8266-` | ESP8266 NodeMCU |
-| `lynx_poolman` | Lynx PoolMan | [Lynx-PoolMan-2026-Firmware](https://github.com/Typhooneight/Lynx-PoolMan-2026-Firmware) | `lynx-poolman-esp32s3-` | ESP32-S3 |
+| `device_type` | Product | Repo | Asset prefix | Default MCU | USB layout |
+|---------------|---------|------|--------------|-------------|------------|
+| `lynx_led` | Lynx LED | [Lynx-LED-2026-Firmware](https://github.com/Typhooneight/Lynx-LED-2026-Firmware) | `lynx-led-esp8266-` | ESP8266 NodeMCU | Single `.bin` @ `0x0` |
+| `lynx_poolman` | Lynx PoolMan | [Lynx-PoolMan-2026-Firmware](https://github.com/Typhooneight/Lynx-PoolMan-2026-Firmware) | `lynx-poolman-esp32s3-` | ESP32-S3 | **Multi-part** (PlatformIO layout) |
 
-The flash page lists every searched repository, then a **device type** control and a **release** dropdown for that type.
+The flash page lists every searched repository, then a **device type** control and a **release** dropdown for that type. Register-after-flash (claim QR / device token) is unchanged and uses the selected `device_type`.
 
 ---
 
@@ -29,7 +29,7 @@ Ace Host already serves the app over HTTPS.
 
 ## Flash defaults
 
-### Lynx LED (`lynx_led`)
+### Lynx LED (`lynx_led`) — single image
 
 | Setting | Value |
 |---------|--------|
@@ -43,7 +43,14 @@ Ace Host already serves the app over HTTPS.
 
 Most NodeMCU boards auto-enter the bootloader via **DTR/RTS**. If connect stalls: hold **FLASH** (GPIO0), tap **RESET**, release FLASH, retry.
 
-### Lynx PoolMan (`lynx_poolman`)
+### Lynx PoolMan (`lynx_poolman`) — ESP32-S3 multi-part
+
+| Part | Offset |
+|------|--------|
+| `bootloader.bin` | `0x0` |
+| `partitions.bin` | `0x8000` |
+| `boot_app0.bin` | `0xe000` |
+| App `lynx-poolman-esp32s3-vX.Y.Z.bin` | `0x10000` |
 
 | Setting | Value |
 |---------|--------|
@@ -52,28 +59,26 @@ Most NodeMCU boards auto-enter the bootloader via **DTR/RTS**. If connect stalls
 | Flash mode | `qio` |
 | Flash frequency | `80m` |
 | Flash size | `16MB` |
-| Image offset | `0x0` |
 | Connect baud | `115200` |
 
+This matches PlatformIO `pio run -t upload`. **Do not** write the OTA app `.bin` alone at `0x0` — that overwrites the bootloader and bricks the boot path.
+
 USB-CDC boards usually auto-reset. If connect stalls: hold **BOOT**, tap **RESET**, retry.
+
+Release assets must include `flash_parts.json` plus the four binaries (or at least bootloader/partitions/boot_app0 + app). Ace Host resolves the map via `GET …/flash-parts` and streams each file via `GET …/asset?name=`.
+
+Local file mode for ESP32 accepts a merged **`.factory.bin`** only (written at `0x0`). Prefer GitHub Release multi-part when available.
 
 ---
 
 ## Firmware sources
 
-1. **GitHub Release `.bin`** — listed via `GET /api/admin/firmware/releases` (returns `repositories[]` with per-type releases) and downloaded through `GET /api/admin/firmware/releases/{tag}/bin?device_type=…` (staff session; avoids browser CORS).
-2. **Local `.bin`** — pick a PlatformIO build for the selected product.
+1. **GitHub Release** — listed via `GET /api/admin/firmware/releases` and downloaded through staff proxy routes (avoids browser CORS).
+2. **Local `.bin`** — ESP8266: PlatformIO app image. ESP32-S3: merged `.factory.bin` only.
 
 ### Private firmware repos
 
-Both product firmware repos may be **private**. Ace Host cannot list Releases anonymously (GitHub returns 404). Options:
-
-1. Set **`firmware.github_token`** in `config.local.php` (fine-grained PAT with **Contents: Read** on both firmware repos). Never commit the token; never put it on the device.
-2. Or flash a **local `.bin`** — the Admin flash page soft-degrades when listing fails / no assets exist (warning note, not a hard error).
-
-Optional per-type overrides under `firmware.repos.{device_type}` (`github_owner`, `github_repo`, `bin_prefix`, `hw_revision`, `flash_defaults`). Legacy `firmware.github_repo` still overrides the `lynx_led` entry.
-
-Device OTA still expects an HTTPS URL the MCU can fetch; private Release assets need a separate OTA strategy — see [`ota-github-releases.md`](ota-github-releases.md). The same per-`device_type` repo map unblocks OTA per product later.
+Both product firmware repos may be **private**. Set **`firmware.github_token`** in `config.local.php` (fine-grained PAT with **Contents: Read**). Never commit the token; never put it on the device. **Never overwrite `config.local.php` on deploy.**
 
 ---
 
@@ -91,7 +96,7 @@ The flash page lists **authorized** Web Serial ports (USB-UART bridges the brows
 
 1. **Register** with the selected `device_type` + matching `hw_revision` → claim QR.
 2. Owner **claim** → BLE (PoolMan / future LED) or SoftAP (legacy LED) + device token.
-3. Later field updates → Admin **OTA targets** (`ota_nudge`), not USB.
+3. Later field updates → Admin **OTA targets** (`ota_nudge`), not USB. OTA still uses the **app-only** `.bin` + `manifest.json`.
 
 ---
 
@@ -100,11 +105,11 @@ The flash page lists **authorized** Web Serial ports (USB-UART bridges the brows
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/lynx_led/api/admin/firmware/releases` | List searched repos + releases (`?device_type=` selects flat compat fields) |
-| GET | `/lynx_led/api/admin/firmware/releases/{tag}/bin?device_type=` | Proxy-stream the Release `.bin` for that product |
-| POST | `/lynx_led/api/admin/firmware/repositories` | Add a repo (`device_type`, `full_name` or owner/repo, `bin_prefix`, optional `label` / `hw_revision` / `chip`) |
-| DELETE | `/lynx_led/api/admin/firmware/repositories/{device_type}` | Remove a repo from the search list |
+| GET | `/lynx_led/api/admin/firmware/releases/{tag}/bin?device_type=` | Proxy-stream the **app** Release `.bin` (skips `.factory.`) |
+| GET | `/lynx_led/api/admin/firmware/releases/{tag}/flash-parts?device_type=` | ESP32 multi-part map + proxy URLs |
+| GET | `/lynx_led/api/admin/firmware/releases/{tag}/asset?device_type=&name=` | Proxy a named Release asset |
+| POST | `/lynx_led/api/admin/firmware/repositories` | Add a repo |
+| DELETE | `/lynx_led/api/admin/firmware/repositories/{device_type}` | Remove a repo |
 | POST | `/lynx_led/api/admin/firmware/repositories/reset` | Restore built-in LED + PoolMan entries |
 
 The editable list is stored in MySQL `app_settings` key `firmware.repositories`. Until first add/remove/reset, Ace Host uses built-in defaults (plus `config.local.php` overrides).
-
-Response includes `repositories[]` with `device_type`, `full_name`, `html_url`, `bin_prefix`, `hw_revision`, `flash_defaults`, `releases`, and optional `warning`.

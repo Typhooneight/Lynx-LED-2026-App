@@ -5,9 +5,16 @@ export type FlashDefaults = {
   flashMode: 'dio' | 'dout' | 'qio' | 'qout' | 'keep'
   flashFreq: '40m' | '26m' | '20m' | '80m' | 'keep'
   flashSize: '16MB' | '8MB' | '4MB' | '2MB' | '1MB' | 'detect' | 'keep'
-  /** PlatformIO firmware.bin offset (usually 0x0) */
+  /** Single-image offset (ESP8266 app @ 0x0; unused when parts[] is set). */
   flashOffset: number
   baudrate: number
+}
+
+/** One esptool-js writeFlash segment (ESP32 Web flasher style). */
+export type FlashPart = {
+  data: Uint8Array
+  address: number
+  label?: string
 }
 
 export const NODEMCU_FLASH_DEFAULTS: FlashDefaults = {
@@ -18,13 +25,22 @@ export const NODEMCU_FLASH_DEFAULTS: FlashDefaults = {
   baudrate: 115200,
 }
 
+/** ESP32-S3 PoolMan — app lives at 0x10000; USB flash must send bootloader+table+otadata+app. */
 export const ESP32S3_FLASH_DEFAULTS: FlashDefaults = {
   flashMode: 'qio',
   flashFreq: '80m',
   flashSize: '16MB',
-  flashOffset: 0x0,
+  flashOffset: 0x10000,
   baudrate: 115200,
 }
+
+/** Standard Arduino-ESP32 / PlatformIO upload layout for ESP32-S3. */
+export const ESP32S3_PART_OFFSETS = {
+  bootloader: 0x0,
+  partitions: 0x8000,
+  bootApp0: 0xe000,
+  app: 0x10000,
+} as const
 
 export type FlashPhase =
   | 'idle'
@@ -44,12 +60,11 @@ export type FlashProgress = {
   logLine?: string
 }
 
-export type FlashSession = {
-  disconnect: () => Promise<void>
-}
-
 type FlashArgs = {
-  firmware: Uint8Array
+  /** Single image (ESP8266 or merged factory @ 0x0). Ignored when parts is non-empty. */
+  firmware?: Uint8Array
+  /** Multi-part ESP32 layout (preferred for ESP32-S3). */
+  parts?: FlashPart[]
   /** Already-authorized SerialPort from the COM dropdown; otherwise requestPort(). */
   port?: SerialPort
   defaults?: Partial<FlashDefaults>
@@ -64,15 +79,22 @@ function assertNotAborted(signal?: AbortSignal): void {
   }
 }
 
+function toHex(n: number): string {
+  return `0x${n.toString(16)}`
+}
+
 /**
- * Request a serial port, connect with esptool-js, write firmware at the given
- * offset, hard-reset, and always release the port when finished or on error.
- * Works for ESP8266 and ESP32-class chips (chip auto-detected by esptool-js).
+ * @deprecated Use flashFirmware — name kept for older imports.
  */
 export async function flashEsp8266(args: FlashArgs): Promise<{ chip: string }> {
   return flashFirmware(args)
 }
 
+/**
+ * Connect with esptool-js and write one or more flash segments, then hard-reset.
+ * ESP8266: single firmware @ 0x0.
+ * ESP32-S3: bootloader @ 0x0, partitions @ 0x8000, boot_app0 @ 0xe000, app @ 0x10000.
+ */
 export async function flashFirmware(args: FlashArgs): Promise<{ chip: string }> {
   const opts: FlashDefaults = { ...NODEMCU_FLASH_DEFAULTS, ...args.defaults }
   let port: SerialPort | null = null
@@ -110,6 +132,25 @@ export async function flashFirmware(args: FlashArgs): Promise<{ chip: string }> 
 
   try {
     assertNotAborted(args.signal)
+
+    const parts: FlashPart[] =
+      args.parts && args.parts.length > 0
+        ? args.parts
+        : args.firmware
+          ? [{ data: args.firmware, address: opts.flashOffset, label: 'firmware' }]
+          : []
+
+    if (parts.length === 0) {
+      throw new Error('No firmware image(s) to flash.')
+    }
+    for (const part of parts) {
+      if (part.data.byteLength < 16) {
+        throw new Error(
+          `Flash part ${part.label ?? toHex(part.address)} is too small (${part.data.byteLength} bytes).`,
+        )
+      }
+    }
+
     if (args.port) {
       port = args.port
       report({ phase: 'connecting', message: 'Opening selected serial port…', percent: 2 })
@@ -119,7 +160,6 @@ export async function flashFirmware(args: FlashArgs): Promise<{ chip: string }> 
     }
     assertNotAborted(args.signal)
 
-    // Ensure the port is closed before Transport opens it (prior flash / monitor).
     try {
       if (port.readable || port.writable) {
         await port.close()
@@ -162,22 +202,27 @@ export async function flashFirmware(args: FlashArgs): Promise<{ chip: string }> 
 
     report({
       phase: 'connecting',
-      message: 'Connecting to MCU (hold BOOT/FLASH + tap RESET if this stalls)…',
+      message: 'Connecting to MCU (hold BOOT + tap RESET if this stalls)…',
       percent: 5,
     })
     assertNotAborted(args.signal)
     const chip = await esploader.main()
     assertNotAborted(args.signal)
 
+    const partSummary = parts
+      .map((p) => `${p.label ?? 'img'}@${toHex(p.address)}`)
+      .join(', ')
     report({
       phase: args.eraseAll ? 'erasing' : 'writing',
-      message: args.eraseAll ? 'Erasing flash…' : `Connected to ${chip}. Writing firmware…`,
+      message: args.eraseAll
+        ? 'Erasing flash…'
+        : `Connected to ${chip}. Writing ${parts.length} part(s): ${partSummary}`,
       percent: 10,
       chip,
     })
 
     const flashOptions: FlashOptions = {
-      fileArray: [{ data: args.firmware, address: opts.flashOffset }],
+      fileArray: parts.map((p) => ({ data: p.data, address: p.address })),
       flashMode: opts.flashMode,
       flashFreq: opts.flashFreq,
       flashSize: opts.flashSize,
@@ -214,4 +259,16 @@ export async function flashFirmware(args: FlashArgs): Promise<{ chip: string }> 
   } finally {
     await disconnect()
   }
+}
+
+export function isEsp32ChipDefaults(chip: string | null | undefined): boolean {
+  if (!chip) return false
+  const u = chip.toUpperCase()
+  return u.includes('ESP32') || u.includes('S3')
+}
+
+export function parseFlashOffset(raw: string | undefined, fallback: number): number {
+  if (!raw) return fallback
+  const n = Number.parseInt(raw, 16)
+  return Number.isFinite(n) ? n : fallback
 }

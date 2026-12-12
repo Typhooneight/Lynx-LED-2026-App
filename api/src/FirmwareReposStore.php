@@ -317,9 +317,29 @@ final class FirmwareReposStore
         }
 
         $chip = trim((string) ($input['chip'] ?? ''));
-        $flashDefaults = self::flashDefaultsForChip($chip !== '' ? $chip : 'ESP8266');
+        if ($chip === '' && isset($input['flash_defaults']) && is_array($input['flash_defaults'])) {
+            $chip = trim((string) ($input['flash_defaults']['chip'] ?? ''));
+        }
+        if ($chip === '') {
+            // Infer from device_type / bin prefix so PoolMan stays ESP32 even in older stored rows.
+            if (
+                str_contains($deviceType, 'poolman')
+                || str_contains(strtolower($binPrefix), 'esp32')
+                || str_contains(strtolower($hwRevision), 'esp32')
+            ) {
+                $chip = 'ESP32-S3';
+            } else {
+                $chip = 'ESP8266';
+            }
+        }
+        $flashDefaults = self::flashDefaultsForChip($chip);
         if (isset($input['flash_defaults']) && is_array($input['flash_defaults'])) {
-            $flashDefaults = array_replace($flashDefaults, $input['flash_defaults']);
+            // Allow mode/freq/size/baud overrides only — never demote ESP32 multipart layout.
+            foreach (['flash_mode', 'flash_freq', 'flash_size', 'baudrate', 'upload_baudrate', 'board'] as $key) {
+                if (array_key_exists($key, $input['flash_defaults'])) {
+                    $flashDefaults[$key] = $input['flash_defaults'][$key];
+                }
+            }
         }
 
         $builtinKeys = array_keys(self::builtinCatalog());
@@ -367,12 +387,23 @@ final class FirmwareReposStore
                 'flash_mode' => 'qio',
                 'flash_freq' => '80m',
                 'flash_size' => '16MB',
-                'flash_offset' => '0x0',
+                // App image offset (PlatformIO firmware.bin). USB flash uses multipart.
+                'flash_offset' => '0x10000',
+                'flash_layout' => 'esp32-multipart',
                 'baudrate' => 115200,
                 'upload_baudrate' => 921600,
                 'boot_note' =>
-                    'ESP32-S3 USB-CDC boards usually auto-reset into the bootloader. '
+                    'ESP32-S3 USB flash writes bootloader@0x0 + partitions@0x8000 + '
+                    . 'boot_app0@0xe000 + app@0x10000 (same as PlatformIO). '
+                    . 'Do not flash the OTA app .bin alone at 0x0 — that bricks the boot path. '
                     . 'If connect stalls, hold BOOT and tap RESET, then retry.',
+                'parts' => [
+                    ['name' => 'bootloader.bin', 'offset' => '0x0'],
+                    ['name' => 'partitions.bin', 'offset' => '0x8000'],
+                    ['name' => 'boot_app0.bin', 'offset' => '0xe000'],
+                    // App asset name comes from the release (bin_prefix + version).
+                    ['name' => '__app__', 'offset' => '0x10000'],
+                ],
             ];
         }
 
@@ -383,6 +414,7 @@ final class FirmwareReposStore
             'flash_freq' => '40m',
             'flash_size' => '4MB',
             'flash_offset' => '0x0',
+            'flash_layout' => 'single',
             'baudrate' => 115200,
             'upload_baudrate' => 921600,
             'boot_note' =>
