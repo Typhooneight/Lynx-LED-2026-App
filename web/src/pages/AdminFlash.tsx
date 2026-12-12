@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Link } from 'react-router-dom'
 import {
   addFirmwareRepository,
+  fetchFirmwareFlashParts,
+  fetchFirmwareReleaseAsset,
   fetchFirmwareReleaseBin,
   issueDeviceToken,
   listFirmwareReleases,
@@ -16,8 +18,11 @@ import SoftApProvision from '../components/SoftApProvision'
 import {
   ESP32S3_FLASH_DEFAULTS,
   flashFirmware,
+  isEsp32ChipDefaults,
   NODEMCU_FLASH_DEFAULTS,
+  parseFlashOffset,
   type FlashDefaults,
+  type FlashPart,
   type FlashPhase,
 } from '../flash/espFlash'
 import {
@@ -58,7 +63,8 @@ function toFlashDefaults(api: FirmwareFlashDefaults | null | undefined): Partial
   const mode = api.flash_mode
   const freq = api.flash_freq
   const size = api.flash_size
-  const offset = Number.parseInt(api.flash_offset, 16)
+  const fallbackOffset = isEsp32ChipDefaults(api.chip) ? 0x10000 : 0x0
+  const offset = parseFlashOffset(api.flash_offset, fallbackOffset)
   return {
     flashMode:
       mode === 'dio' || mode === 'dout' || mode === 'qio' || mode === 'qout' || mode === 'keep'
@@ -78,9 +84,16 @@ function toFlashDefaults(api: FirmwareFlashDefaults | null | undefined): Partial
       size === 'keep'
         ? size
         : undefined,
-    flashOffset: Number.isFinite(offset) ? offset : 0x0,
+    flashOffset: offset,
     baudrate: typeof api.baudrate === 'number' ? api.baudrate : undefined,
   }
+}
+
+function usesEsp32Multipart(api: FirmwareFlashDefaults | null | undefined, deviceType: string): boolean {
+  if (api?.flash_layout === 'esp32-multipart') return true
+  if (api?.flash_layout === 'single') return false
+  if (isEsp32ChipDefaults(api?.chip)) return true
+  return deviceType === 'lynx_poolman'
 }
 
 function serialPlaceholder(deviceType: string): string {
@@ -128,7 +141,7 @@ export default function AdminFlash() {
   const [newFullName, setNewFullName] = useState('Typhooneight/')
   const [newBinPrefix, setNewBinPrefix] = useState('')
   const [newHwRevision, setNewHwRevision] = useState('')
-  const [newChip, setNewChip] = useState('ESP8266')
+  const [newChip, setNewChip] = useState('ESP32-S3')
 
   const selectedRepo = useMemo(
     () => repositories.find((r) => r.device_type === deviceType) ?? null,
@@ -337,7 +350,85 @@ export default function AdminFlash() {
     }
   }
 
-  async function loadFirmwareBytes(): Promise<Uint8Array> {
+  async function loadEsp32FlashParts(): Promise<{ parts: FlashPart[]; defaults: Partial<FlashDefaults> }> {
+    if (source === 'local') {
+      if (!localFile) {
+        throw new Error('Choose a local .factory.bin (merged) or use a GitHub Release with flash_parts.')
+      }
+      const name = localFile.name.toLowerCase()
+      if (!name.endsWith('.bin')) {
+        throw new Error('Firmware file must be a .bin image.')
+      }
+      // Local ESP32: only accept merged factory images written at 0x0.
+      if (!name.includes('factory')) {
+        throw new Error(
+          'ESP32-S3 USB flash needs bootloader+partitions+app. Pick a .factory.bin (merged), '
+            + 'or use a GitHub Release that includes flash_parts.json. '
+            + 'Do not flash the OTA app .bin alone at 0x0.',
+        )
+      }
+      const buf = await localFile.arrayBuffer()
+      return {
+        parts: [{ data: new Uint8Array(buf), address: 0x0, label: localFile.name }],
+        defaults: { flashOffset: 0x0 },
+      }
+    }
+    if (!selectedTag) {
+      throw new Error('Select a GitHub Release first.')
+    }
+    setStatus(`Resolving ESP32 flash parts for ${selectedTag}…`)
+    const map = await fetchFirmwareFlashParts(selectedTag, deviceType)
+    if (map.error || !map.parts?.length) {
+      throw new Error(
+        map.message ??
+          map.error ??
+          'ESP32 release is missing flash_parts (bootloader/partitions/boot_app0/app). Publish a new PoolMan release or use PlatformIO.',
+      )
+    }
+    const parts: FlashPart[] = []
+    for (const part of map.parts) {
+      setStatus(`Downloading ${part.name} @ ${part.offset}…`)
+      const res = await fetchFirmwareReleaseAsset(selectedTag, deviceType, part.name)
+      if (!res.data) {
+        throw new Error(res.message ?? res.error ?? `Failed to download ${part.name}`)
+      }
+      parts.push({
+        data: res.data,
+        address: parseFlashOffset(part.offset, 0),
+        label: part.name,
+      })
+    }
+    return {
+      parts,
+      defaults: {
+        flashMode:
+          map.flash_mode === 'dio' ||
+          map.flash_mode === 'dout' ||
+          map.flash_mode === 'qio' ||
+          map.flash_mode === 'qout'
+            ? map.flash_mode
+            : undefined,
+        flashFreq:
+          map.flash_freq === '40m' ||
+          map.flash_freq === '26m' ||
+          map.flash_freq === '20m' ||
+          map.flash_freq === '80m'
+            ? map.flash_freq
+            : undefined,
+        flashSize:
+          map.flash_size === '16MB' ||
+          map.flash_size === '8MB' ||
+          map.flash_size === '4MB' ||
+          map.flash_size === '2MB' ||
+          map.flash_size === '1MB'
+            ? map.flash_size
+            : undefined,
+        baudrate: typeof map.baudrate === 'number' ? map.baudrate : undefined,
+      },
+    }
+  }
+
+  async function loadSingleFirmware(): Promise<Uint8Array> {
     if (source === 'local') {
       if (!localFile) {
         throw new Error('Choose a local .bin file first.')
@@ -407,23 +498,35 @@ export default function AdminFlash() {
     abortRef.current = ac
 
     try {
-      const firmware = await loadFirmwareBytes()
-      if (firmware.byteLength < 1024) {
-        throw new Error('Firmware image looks too small — check the .bin file.')
+      const multipart = usesEsp32Multipart(flashDefaults, deviceType)
+      const baseDefaults = multipart ? ESP32S3_FLASH_DEFAULTS : NODEMCU_FLASH_DEFAULTS
+      const mergedDefaults = { ...baseDefaults, ...toFlashDefaults(flashDefaults) }
+
+      let parts: FlashPart[] | undefined
+      let firmware: Uint8Array | undefined
+      if (multipart) {
+        const loaded = await loadEsp32FlashParts()
+        parts = loaded.parts
+        Object.assign(mergedDefaults, loaded.defaults)
+      } else {
+        firmware = await loadSingleFirmware()
+        if (firmware.byteLength < 1024) {
+          throw new Error('Firmware image looks too small — check the .bin file.')
+        }
       }
+
       let port = serialPorts.find((p) => p.key === selectedPortKey)?.port
       if (!port) {
         // No authorized port yet — browser picker (also adds it to the dropdown afterward).
         port = await requestSerialPort()
         await refreshSerialPorts()
       }
-      const baseDefaults =
-        deviceType === 'lynx_poolman' ? ESP32S3_FLASH_DEFAULTS : NODEMCU_FLASH_DEFAULTS
       await flashFirmware({
         firmware,
+        parts,
         port,
         eraseAll,
-        defaults: { ...baseDefaults, ...toFlashDefaults(flashDefaults) },
+        defaults: mergedDefaults,
         signal: ac.signal,
         onProgress: (p) => {
           if (!mountedRef.current) return
@@ -514,6 +617,9 @@ export default function AdminFlash() {
         Flash Lynx Devices firmware over USB from this browser (Web Serial +{' '}
         <code>esptool-js</code>). Chrome or Edge on HTTPS only — Safari is not supported.
         Choose a <code>device_type</code> to pull the matching GitHub firmware repo.
+        ESP32-S3 (PoolMan) uses a <strong>multi-part</strong> write (bootloader + partitions +
+        boot_app0 + app @ <code>0x10000</code>) — same layout as PlatformIO. Never flash the OTA
+        app <code>.bin</code> alone at <code>0x0</code>.
       </p>
 
       {!support.supported ? (
@@ -672,8 +778,9 @@ export default function AdminFlash() {
           Defaults: {flashDefaults.chip} / {flashDefaults.board} · mode{' '}
           <code>{flashDefaults.flash_mode}</code> · size{' '}
           <code>{flashDefaults.flash_size}</code> · freq{' '}
-          <code>{flashDefaults.flash_freq}</code> · offset{' '}
-          <code>{flashDefaults.flash_offset}</code> · baud{' '}
+          <code>{flashDefaults.flash_freq}</code> · app offset{' '}
+          <code>{flashDefaults.flash_offset}</code> · layout{' '}
+          <code>{flashDefaults.flash_layout ?? 'single'}</code> · baud{' '}
           <code>{flashDefaults.baudrate}</code>
           {repo ? (
             <>

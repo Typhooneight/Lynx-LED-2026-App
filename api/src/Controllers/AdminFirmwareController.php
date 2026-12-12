@@ -18,7 +18,7 @@ use InvalidArgumentException;
  */
 final class AdminFirmwareController
 {
-    private const MAX_BYTES = 8_000_000;
+    private const MAX_BYTES = 16_000_000;
 
     /** GET /api/admin/firmware/releases — repositories + releases (optional ?device_type=). */
     public static function listReleases(): void
@@ -218,35 +218,189 @@ final class AdminFirmwareController
             Response::error('release_not_found', 'GitHub Release not found for tag', 404);
         }
 
-        $binUrl = null;
-        $binName = null;
-        $assets = is_array($release['assets'] ?? null) ? $release['assets'] : [];
-        foreach ($assets as $asset) {
-            if (!is_array($asset)) {
-                continue;
-            }
-            $name = (string) ($asset['name'] ?? '');
-            $browserUrl = (string) ($asset['browser_download_url'] ?? '');
-            if (
-                $name !== ''
-                && $browserUrl !== ''
-                && str_ends_with(strtolower($name), '.bin')
-                && str_starts_with($name, $binPrefix)
-            ) {
-                $binUrl = $browserUrl;
-                $binName = $name;
-                break;
-            }
-        }
-        if ($binUrl === null) {
+        $picked = self::pickAppBinAsset($release, $binPrefix);
+        if ($picked === null) {
             Response::error(
                 'bin_not_found',
-                sprintf('No %s*.bin asset on this release', $binPrefix),
+                sprintf('No %s*.bin app asset on this release (factory/multipart-only images are skipped here)', $binPrefix),
                 404
             );
         }
 
-        self::streamBinary($binUrl, $binName ?? ($binPrefix . $tag . '.bin'));
+        self::streamBinary($picked['url'], $picked['name']);
+    }
+
+    /**
+     * GET /api/admin/firmware/releases/{tag}/flash-parts?device_type=
+     * Returns the ESP32 multi-part flash map (from release flash_parts.json or synthesized).
+     */
+    public static function flashParts(): void
+    {
+        AuthService::requireUser(['administrator', 'operator']);
+        $catalog = FirmwareReposStore::list();
+        $deviceType = self::requestedDeviceType($catalog);
+        $meta = FirmwareReposStore::get($deviceType);
+        if ($meta === null) {
+            Response::error(
+                'invalid_device_type',
+                'device_type must be one of the configured firmware repositories',
+                400
+            );
+        }
+
+        $tag = self::requireTag();
+        $owner = (string) $meta['github_owner'];
+        $repo = (string) $meta['github_repo'];
+        $binPrefix = (string) $meta['bin_prefix'];
+        $flashDefaults = is_array($meta['flash_defaults'] ?? null)
+            ? $meta['flash_defaults']
+            : FirmwareReposStore::flashDefaultsForChip('ESP32-S3');
+        $layout = (string) ($flashDefaults['flash_layout'] ?? 'single');
+
+        if ($layout !== 'esp32-multipart') {
+            Response::error(
+                'not_multipart',
+                'This device_type uses a single-image USB flash (ESP8266-style). Use /bin instead.',
+                400
+            );
+        }
+
+        $release = self::fetchRelease($owner, $repo, $tag);
+        $assets = self::assetIndex($release);
+
+        $partsDoc = null;
+        if (isset($assets['flash_parts.json'])) {
+            $partsDoc = self::httpGetJsonObject($assets['flash_parts.json']['url']);
+        }
+
+        $parts = [];
+        if (is_array($partsDoc) && is_array($partsDoc['parts'] ?? null)) {
+            foreach ($partsDoc['parts'] as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $name = trim((string) ($row['name'] ?? ''));
+                $offset = trim((string) ($row['offset'] ?? ''));
+                if ($name === '' || $offset === '') {
+                    continue;
+                }
+                $parts[] = ['name' => $name, 'offset' => $offset];
+            }
+        }
+
+        if ($parts === []) {
+            $app = self::pickAppBinAsset($release, $binPrefix);
+            if ($app === null) {
+                Response::error(
+                    'bin_not_found',
+                    'ESP32 USB flash needs flash_parts.json (or app .bin + bootloader/partitions/boot_app0). '
+                    . 'Publish a PoolMan release that includes those assets, or flash via PlatformIO.',
+                    404
+                );
+            }
+            $parts = [
+                ['name' => 'bootloader.bin', 'offset' => '0x0'],
+                ['name' => 'partitions.bin', 'offset' => '0x8000'],
+                ['name' => 'boot_app0.bin', 'offset' => '0xe000'],
+                ['name' => $app['name'], 'offset' => '0x10000'],
+            ];
+        }
+
+        // Resolve __app__ placeholder to the real app asset name.
+        foreach ($parts as &$part) {
+            if (($part['name'] ?? '') === '__app__') {
+                $app = self::pickAppBinAsset($release, $binPrefix);
+                if ($app === null) {
+                    Response::error('bin_not_found', 'App .bin missing on this release', 404);
+                }
+                $part['name'] = $app['name'];
+            }
+        }
+        unset($part);
+
+        $missing = [];
+        $resolved = [];
+        foreach ($parts as $part) {
+            $name = (string) $part['name'];
+            if (!isset($assets[$name])) {
+                $missing[] = $name;
+                continue;
+            }
+            $resolved[] = [
+                'name' => $name,
+                'offset' => (string) $part['offset'],
+                'size' => $assets[$name]['size'],
+                'proxy_url' => '/lynx_led/api/admin/firmware/releases/'
+                    . rawurlencode($tag)
+                    . '/asset?device_type='
+                    . rawurlencode($deviceType)
+                    . '&name='
+                    . rawurlencode($name),
+            ];
+        }
+
+        if ($missing !== []) {
+            Response::error(
+                'flash_parts_incomplete',
+                'Release is missing USB flash assets: ' . implode(', ', $missing)
+                    . '. Need bootloader.bin, partitions.bin, boot_app0.bin, and the app .bin '
+                    . '(see flash_parts.json). Do not flash the app .bin alone at 0x0.',
+                404
+            );
+        }
+
+        Response::json([
+            'ok' => true,
+            'device_type' => $deviceType,
+            'tag' => $tag,
+            'chip' => (string) ($partsDoc['chip'] ?? $flashDefaults['chip'] ?? 'ESP32-S3'),
+            'flash_mode' => (string) ($partsDoc['flash_mode'] ?? $flashDefaults['flash_mode'] ?? 'qio'),
+            'flash_freq' => (string) ($partsDoc['flash_freq'] ?? $flashDefaults['flash_freq'] ?? '80m'),
+            'flash_size' => (string) ($partsDoc['flash_size'] ?? $flashDefaults['flash_size'] ?? '16MB'),
+            'baudrate' => (int) ($partsDoc['baudrate'] ?? $flashDefaults['baudrate'] ?? 115200),
+            'flash_layout' => 'esp32-multipart',
+            'parts' => $resolved,
+            'source' => isset($assets['flash_parts.json']) ? 'release' : 'synthesized',
+        ]);
+    }
+
+    /**
+     * GET /api/admin/firmware/releases/{tag}/asset?device_type=&name=
+     * Proxy a named Release asset (bootloader.bin, partitions.bin, app .bin, …).
+     */
+    public static function downloadAsset(): void
+    {
+        AuthService::requireUser(['administrator', 'operator']);
+        $catalog = FirmwareReposStore::list();
+        $deviceType = self::requestedDeviceType($catalog);
+        $meta = FirmwareReposStore::get($deviceType);
+        if ($meta === null) {
+            Response::error(
+                'invalid_device_type',
+                'device_type must be one of the configured firmware repositories',
+                400
+            );
+        }
+
+        $tag = self::requireTag();
+        $name = isset($_GET['name']) ? trim((string) $_GET['name']) : '';
+        if ($name === '' || !preg_match('/^[A-Za-z0-9._+-]{1,128}$/', $name)) {
+            Response::error('invalid_name', 'Asset name is required', 400);
+        }
+        // Path traversal / unexpected types.
+        if (str_contains($name, '/') || str_contains($name, '\\') || str_contains($name, '..')) {
+            Response::error('invalid_name', 'Asset name is invalid', 400);
+        }
+
+        $owner = (string) $meta['github_owner'];
+        $repo = (string) $meta['github_repo'];
+        $release = self::fetchRelease($owner, $repo, $tag);
+        $assets = self::assetIndex($release);
+        if (!isset($assets[$name])) {
+            Response::error('asset_not_found', 'Asset not found on this release: ' . $name, 404);
+        }
+
+        self::streamBinary($assets[$name]['url'], $name);
     }
 
     /**
@@ -320,6 +474,8 @@ final class AdminFirmwareController
             $assets = is_array($row['assets'] ?? null) ? $row['assets'] : [];
             $bin = null;
             $manifest = null;
+            $hasFlashParts = false;
+            $hasBootloader = false;
             foreach ($assets as $asset) {
                 if (!is_array($asset)) {
                     continue;
@@ -330,7 +486,17 @@ final class AdminFirmwareController
                 if ($name === '' || $browserUrl === '') {
                     continue;
                 }
-                if (str_ends_with(strtolower($name), '.bin') && str_starts_with($name, $binPrefix)) {
+                if (strcasecmp($name, 'flash_parts.json') === 0) {
+                    $hasFlashParts = true;
+                }
+                if (strcasecmp($name, 'bootloader.bin') === 0) {
+                    $hasBootloader = true;
+                }
+                if (
+                    str_ends_with(strtolower($name), '.bin')
+                    && str_starts_with($name, $binPrefix)
+                    && !str_contains(strtolower($name), '.factory.')
+                ) {
                     $bin = [
                         'name' => $name,
                         'url' => $browserUrl,
@@ -355,11 +521,104 @@ final class AdminFirmwareController
                 'published_at' => $row['published_at'] ?? null,
                 'bin' => $bin,
                 'manifest' => $manifest,
+                'usb_flash' => ($hasFlashParts || $hasBootloader) ? 'multipart' : 'single',
+                'has_flash_parts' => $hasFlashParts || $hasBootloader,
                 'proxy_bin_url' => '/lynx_led/api/admin/firmware/releases/'
                     . rawurlencode($tag) . '/bin?device_type=' . rawurlencode($deviceType),
+                'proxy_flash_parts_url' => '/lynx_led/api/admin/firmware/releases/'
+                    . rawurlencode($tag) . '/flash-parts?device_type=' . rawurlencode($deviceType),
             ];
         }
         return $releases;
+    }
+
+    /** @return array{name: string, url: string, size: int|null}|null */
+    private static function pickAppBinAsset(array $release, string $binPrefix): ?array
+    {
+        $assets = is_array($release['assets'] ?? null) ? $release['assets'] : [];
+        $fallback = null;
+        foreach ($assets as $asset) {
+            if (!is_array($asset)) {
+                continue;
+            }
+            $name = (string) ($asset['name'] ?? '');
+            $browserUrl = (string) ($asset['browser_download_url'] ?? '');
+            if ($name === '' || $browserUrl === '') {
+                continue;
+            }
+            if (!str_ends_with(strtolower($name), '.bin') || !str_starts_with($name, $binPrefix)) {
+                continue;
+            }
+            if (str_contains(strtolower($name), '.factory.')) {
+                continue;
+            }
+            $row = [
+                'name' => $name,
+                'url' => $browserUrl,
+                'size' => isset($asset['size']) ? (int) $asset['size'] : null,
+            ];
+            // Prefer exact app image over other prefixed bins.
+            if (!str_contains($name, 'bootloader') && !str_contains($name, 'partition')) {
+                return $row;
+            }
+            $fallback ??= $row;
+        }
+        return $fallback;
+    }
+
+    private static function requireTag(): string
+    {
+        $tag = Request::routeParam('tag');
+        if ($tag === null || trim($tag) === '') {
+            Response::error('invalid_tag', 'Release tag is required', 400);
+        }
+        $tag = trim($tag);
+        if (!preg_match('/^[A-Za-z0-9._-]{1,64}$/', $tag)) {
+            Response::error('invalid_tag', 'Release tag format is invalid', 400);
+        }
+        return $tag;
+    }
+
+    /** @return array<string, mixed> */
+    private static function fetchRelease(string $owner, string $repo, string $tag): array
+    {
+        $url = sprintf(
+            'https://api.github.com/repos/%s/%s/releases/tags/%s',
+            rawurlencode($owner),
+            rawurlencode($repo),
+            rawurlencode($tag)
+        );
+        $release = self::httpGetJsonObject($url);
+        if ($release === null) {
+            Response::error('release_not_found', 'GitHub Release not found for tag', 404);
+        }
+        return $release;
+    }
+
+    /**
+     * @param array<string, mixed> $release
+     * @return array<string, array{name: string, url: string, size: int|null}>
+     */
+    private static function assetIndex(array $release): array
+    {
+        $out = [];
+        $assets = is_array($release['assets'] ?? null) ? $release['assets'] : [];
+        foreach ($assets as $asset) {
+            if (!is_array($asset)) {
+                continue;
+            }
+            $name = (string) ($asset['name'] ?? '');
+            $browserUrl = (string) ($asset['browser_download_url'] ?? '');
+            if ($name === '' || $browserUrl === '') {
+                continue;
+            }
+            $out[$name] = [
+                'name' => $name,
+                'url' => $browserUrl,
+                'size' => isset($asset['size']) ? (int) $asset['size'] : null,
+            ];
+        }
+        return $out;
     }
 
     private static function githubToken(): ?string

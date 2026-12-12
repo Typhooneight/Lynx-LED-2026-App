@@ -83,9 +83,11 @@ $router->post('/admin/ota/targets', [AdminOtaController::class, 'setTarget']);
 $router->post('/admin/ota/targets/{target_id}/nudge', [AdminOtaController::class, 'nudgeTarget']);
 $router->post('/admin/ota/targets/{target_id}/deactivate', [AdminOtaController::class, 'deactivateTarget']);
 
-// USB Web Serial flash — list / proxy GitHub Release .bin (staff workstation)
+// USB Web Serial flash — list / proxy GitHub Release images (staff workstation)
 $router->get('/admin/firmware/releases', [AdminFirmwareController::class, 'listReleases']);
 $router->get('/admin/firmware/releases/{tag}/bin', [AdminFirmwareController::class, 'downloadBin']);
+$router->get('/admin/firmware/releases/{tag}/flash-parts', [AdminFirmwareController::class, 'flashParts']);
+$router->get('/admin/firmware/releases/{tag}/asset', [AdminFirmwareController::class, 'downloadAsset']);
 $router->post('/admin/firmware/repositories', [AdminFirmwareController::class, 'addRepository']);
 $router->delete('/admin/firmware/repositories/{device_type}', [AdminFirmwareController::class, 'removeRepository']);
 $router->post('/admin/firmware/repositories/reset', [AdminFirmwareController::class, 'resetRepositories']);

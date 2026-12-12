@@ -24,7 +24,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.18.0-firmware-repos-manage',
+            'version' => '0.19.0-esp32-web-serial',
             'app_base' => Config::get('app_base'),
             'db' => [
                 'name_set' => $dbName !== '',
@@ -71,6 +71,8 @@ final class HealthController
                 'ota_deactivate' => 'POST /api/admin/ota/targets/{id}/deactivate',
                 'firmware_releases' => 'GET /api/admin/firmware/releases?device_type=',
                 'firmware_bin' => 'GET /api/admin/firmware/releases/{tag}/bin?device_type=',
+                'firmware_flash_parts' => 'GET /api/admin/firmware/releases/{tag}/flash-parts?device_type=',
+                'firmware_asset' => 'GET /api/admin/firmware/releases/{tag}/asset?device_type=&name=',
                 'firmware_repos_add' => 'POST /api/admin/firmware/repositories',
                 'firmware_repos_remove' => 'DELETE /api/admin/firmware/repositories/{device_type}',
                 'firmware_repos_reset' => 'POST /api/admin/firmware/repositories/reset',
