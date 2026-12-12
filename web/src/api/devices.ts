@@ -591,9 +591,64 @@ export type FirmwareRepository = {
   bin_prefix: string
   hw_revision: string
   flash_defaults: FirmwareFlashDefaults
-  releases: FirmwareRelease[]
+  builtin?: boolean
+  releases?: FirmwareRelease[]
   warning?: string | null
   github_status?: number | null
+}
+
+export type FirmwareRepositoryInput = {
+  device_type: string
+  label?: string
+  github_owner?: string
+  owner?: string
+  github_repo?: string
+  repo?: string
+  full_name?: string
+  bin_prefix: string
+  hw_revision?: string
+  chip?: string
+}
+
+export async function addFirmwareRepository(input: FirmwareRepositoryInput): Promise<{
+  ok?: boolean
+  repository?: FirmwareRepository
+  repositories?: FirmwareRepository[]
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch('/admin/firmware/repositories', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return parseJson(res)
+}
+
+export async function removeFirmwareRepository(deviceType: string): Promise<{
+  ok?: boolean
+  removed?: FirmwareRepository
+  repositories?: FirmwareRepository[]
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch(
+    `/admin/firmware/repositories/${encodeURIComponent(deviceType)}`,
+    { method: 'DELETE' },
+  )
+  return parseJson(res)
+}
+
+export async function resetFirmwareRepositories(): Promise<{
+  ok?: boolean
+  repositories?: FirmwareRepository[]
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch('/admin/firmware/repositories/reset', {
+    method: 'POST',
+    body: '{}',
+  })
+  return parseJson(res)
 }
 
 export async function listFirmwareReleases(deviceType?: string): Promise<{
