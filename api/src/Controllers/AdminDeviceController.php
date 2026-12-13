@@ -117,15 +117,17 @@ final class AdminDeviceController
         $deviceId = Uuid::v4();
         $claimSecret = DeviceAuth::mintToken();
         $claimExpires = $now + self::CLAIM_TTL_MS;
+        // Default display name: product token + last 4 of serial (e.g. PoolMan-F8B8).
+        $displayName = self::defaultDisplayName($deviceType, $serial);
 
         $stmt = $pdo->prepare(
             'INSERT INTO devices
-                (id, serial, device_type, hw_revision, status, owner_user_id, device_token_hash,
+                (id, serial, device_type, display_name, hw_revision, status, owner_user_id, device_token_hash,
                  claim_secret_hash, claim_expires_at, claim_used_at, notes,
                  firmware_version, last_seen_at, claimed_at, created_at, updated_at,
                  created_by_user_id)
              VALUES
-                (:id, :serial, :device_type, :hw_revision, :status, NULL, NULL,
+                (:id, :serial, :device_type, :display_name, :hw_revision, :status, NULL, NULL,
                  :claim_secret_hash, :claim_expires_at, NULL, :notes,
                  NULL, NULL, NULL, :created_at, :updated_at, :created_by_user_id)'
         );
@@ -133,6 +135,7 @@ final class AdminDeviceController
             ':id' => $deviceId,
             ':serial' => $serial,
             ':device_type' => $deviceType,
+            ':display_name' => $displayName,
             ':hw_revision' => $hw,
             ':status' => 'pre_provisioned',
             ':claim_secret_hash' => DeviceAuth::hashToken($claimSecret),
@@ -173,6 +176,7 @@ final class AdminDeviceController
             'device_id' => $deviceId,
             'serial' => $serial,
             'device_type' => $deviceType,
+            'display_name' => $displayName,
             'status' => 'pre_provisioned',
             'claim' => [
                 'secret' => $claimSecret,
@@ -184,6 +188,7 @@ final class AdminDeviceController
                 'device_type' => $deviceType,
                 'claim_secret' => $claimSecret,
                 'api_base' => $appBase,
+                'name' => $displayName,
             ],
         ], 201);
     }
@@ -521,6 +526,25 @@ final class AdminDeviceController
             $out .= $alphabet[ord($bytes[$i]) % 32];
         }
         return 'LYNX-' . $out;
+    }
+
+    /**
+     * Default device display name: clean product token + last 4 of serial.
+     * Matches firmware LYNX_PRODUCT_NAME / iOS DeviceProduct.nameToken
+     * (e.g. lynx_poolman → PoolMan-F8B8).
+     */
+    private static function defaultDisplayName(string $deviceType, string $serial): string
+    {
+        $token = match ($deviceType) {
+            'lynx_poolman' => 'PoolMan',
+            'lynx_led' => 'LED',
+            default => 'Lynx',
+        };
+        $serial = strtoupper(trim($serial));
+        if (strlen($serial) < 4) {
+            return $token;
+        }
+        return $token . '-' . substr($serial, -4);
     }
 
     private static function nowMs(): int

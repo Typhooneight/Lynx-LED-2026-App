@@ -3,6 +3,7 @@ import { apiFetch } from '../auth/api'
 export type DeviceSummary = {
   id: string
   serial: string
+  device_type?: string | null
   display_name?: string | null
   status: string
   access: 'owner' | 'shared' | 'staff' | string
@@ -157,8 +158,34 @@ async function parseJson<T>(res: Response): Promise<T & { error?: string; messag
   }
 }
 
-export function deviceLabel(d: Pick<DeviceSummary, 'serial' | 'display_name'>): string {
-  const name = d.display_name?.trim()
+/** Clean product token for default display names (matches firmware / iOS). */
+export function productNameToken(deviceType?: string | null): string {
+  switch ((deviceType ?? '').toLowerCase()) {
+    case 'lynx_poolman':
+      return 'PoolMan'
+    case 'lynx_led':
+      return 'LED'
+    default:
+      return 'Lynx'
+  }
+}
+
+/** `{PoolMan|LED|Lynx}-{last4 serial}` when Ace Host has no display_name yet. */
+export function defaultDisplayName(
+  serial: string,
+  deviceType?: string | null,
+): string {
+  const token = productNameToken(deviceType)
+  const s = serial.trim().toUpperCase()
+  if (s.length < 4) return token
+  return `${token}-${s.slice(-4)}`
+}
+
+export function deviceLabel(
+  d: Pick<DeviceSummary, 'serial' | 'display_name'> & { device_type?: string | null },
+): string {
+  const name =
+    d.display_name?.trim() || defaultDisplayName(d.serial, d.device_type)
   return name ? `${name} (${d.serial})` : d.serial
 }
 
@@ -796,6 +823,7 @@ export async function registerDevice(input: {
   serial?: string
   status?: string
   device_type?: string
+  display_name?: string
   claim?: { secret: string; expires_at: string; qr_url: string }
   provisioning_blob?: Record<string, string>
   error?: string

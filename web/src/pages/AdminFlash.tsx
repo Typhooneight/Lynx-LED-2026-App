@@ -582,7 +582,7 @@ export default function AdminFlash() {
       setRegSerial(res.serial ?? regSerial)
       setClaimUrl(res.claim?.qr_url ?? null)
       setRegMsg(
-        `Registered ${res.serial} (${res.device_type ?? deviceType}, ${res.status}). Share the claim QR with the owner.`,
+        `Registered ${res.serial} as ${res.display_name ?? res.serial} (${res.device_type ?? deviceType}, ${res.status}). Share the claim QR with the owner.`,
       )
     } finally {
       setRegBusy(false)
