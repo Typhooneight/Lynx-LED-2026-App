@@ -7,6 +7,7 @@ use Lynx\Controllers\AdminOtaController;
 use Lynx\Controllers\AuthController;
 use Lynx\Controllers\ClaimShareController;
 use Lynx\Controllers\DeviceController;
+use Lynx\Controllers\DeviceOtaController;
 use Lynx\Controllers\HealthController;
 use Lynx\Controllers\HomeController;
 use Lynx\Controllers\OwnerDeviceController;
@@ -43,6 +44,8 @@ $router->get('/device/cmd', [DeviceController::class, 'cmd']);
 $router->post('/device/cmd/ack', [DeviceController::class, 'cmdAck']);
 $router->post('/device/lwt', [DeviceController::class, 'lwt']);
 $router->post('/device/connection-status', [DeviceController::class, 'connectionStatus']);
+// Auto GitHub OTA check (per device_type firmware_repo; SoftAP/offline safe)
+$router->get('/device/ota/check', [DeviceOtaController::class, 'check']);
 
 // Claim / share / ownership (session) — iOS QR claim + Remove Device
 $router->post('/devices/claim', [ClaimShareController::class, 'claim']);
@@ -81,11 +84,14 @@ $router->post('/admin/devices/{device_id}/reissue-claim', [AdminDeviceController
 $router->post('/admin/devices/{device_id}/issue-token', [AdminDeviceController::class, 'issueToken']);
 $router->post('/admin/devices/{device_id}/commands', [AdminDeviceController::class, 'enqueueCommand']);
 
-// GitHub Releases OTA targets (fleet + per-device pin)
+// GitHub Releases OTA targets (fleet + per-device pin/hold) + auto-check policy
 $router->get('/admin/ota/targets', [AdminOtaController::class, 'listTargets']);
 $router->post('/admin/ota/targets', [AdminOtaController::class, 'setTarget']);
 $router->post('/admin/ota/targets/{target_id}/nudge', [AdminOtaController::class, 'nudgeTarget']);
 $router->post('/admin/ota/targets/{target_id}/deactivate', [AdminOtaController::class, 'deactivateTarget']);
+$router->get('/admin/ota/auto', [AdminOtaController::class, 'getAuto']);
+$router->put('/admin/ota/auto', [AdminOtaController::class, 'putAuto']);
+$router->post('/admin/ota/auto', [AdminOtaController::class, 'putAuto']);
 
 // USB Web Serial flash — list / proxy GitHub Release images (staff workstation)
 $router->get('/admin/firmware/releases', [AdminFirmwareController::class, 'listReleases']);

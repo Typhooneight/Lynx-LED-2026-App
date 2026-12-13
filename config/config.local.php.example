@@ -56,4 +56,11 @@ return [
             // 'native_client_ids' => ['com.typhooneight.lynxdevices'],
         ],
     ],
+
+    // Private firmware GitHub Releases (PoolMan / future private LED): fine-grained
+    // PAT with contents:read. Used by Admin USB flash + device GET /api/device/ota/check.
+    // Never put this token on devices.
+    // 'firmware' => [
+    //     'github_token' => 'github_pat_…',
+    // ],
 ];

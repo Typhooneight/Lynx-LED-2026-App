@@ -7,16 +7,19 @@ use Lynx\Activity;
 use Lynx\Auth\AuthService;
 use Lynx\Auth\DeviceAuth;
 use Lynx\Database;
+use Lynx\DeviceTypes;
+use Lynx\OtaAutoSettings;
 use Lynx\Request;
 use Lynx\Response;
+use Lynx\SchemaPatch;
 use Lynx\Uuid;
 use PDO;
 
 /**
- * GitHub Releases OTA targeting (fleet + per-device pin).
+ * GitHub Releases OTA targeting (fleet + per-device pin/hold) + auto-check policy.
  *
- * Admin/Operator sets ota_targets; PHP enqueues MQTT-style `ota_nudge` cmds
- * so devices can HTTPS-pull `.bin` and verify sha256.
+ * Admin/Operator sets ota_targets; optional `ota_nudge` cmds remain for force push.
+ * Routine updates use device GET /api/device/ota/check (auto GitHub latest).
  */
 final class AdminOtaController
 {
@@ -24,21 +27,23 @@ final class AdminOtaController
     private const SHA256_RE = '/^[a-f0-9]{64}$/';
     private const HTTPS_RE = '/^https:\/\//i';
 
-    /** GET /api/admin/ota/targets — active fleet + device pins (+ optional history). */
+    /** GET /api/admin/ota/targets — active fleets + device pins/holds (+ optional history). */
     public static function listTargets(): void
     {
         self::ensureDb();
+        SchemaPatch::ensureOtaAutoColumns();
         AuthService::requireUser(['administrator', 'operator']);
 
         $includeInactive = isset($_GET['include_inactive'])
             && in_array((string) $_GET['include_inactive'], ['1', 'true', 'yes'], true);
 
         $pdo = Database::pdo();
-        $sql = 'SELECT t.id, t.scope, t.device_id, t.release_tag, t.version,
+        $sql = 'SELECT t.id, t.scope, t.mode, t.device_id, t.device_type, t.release_tag, t.version,
                        t.manifest_url, t.artifact_url, t.sha256, t.min_hw,
                        t.set_by_user_id, t.set_at, t.is_active,
                        d.serial AS device_serial, d.display_name AS device_display_name,
                        d.firmware_version AS device_firmware_version, d.status AS device_status,
+                       d.device_type AS device_row_type,
                        u.email AS set_by_email
                 FROM ota_targets t
                 LEFT JOIN devices d ON d.id = t.device_id
@@ -46,36 +51,83 @@ final class AdminOtaController
         if (!$includeInactive) {
             $sql .= ' WHERE t.is_active = 1';
         }
-        $sql .= ' ORDER BY t.scope ASC, t.set_at DESC';
+        $sql .= ' ORDER BY t.scope ASC, t.device_type ASC, t.set_at DESC';
 
         $rows = $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC) ?: [];
         $targets = array_map([self::class, 'publicTarget'], $rows);
 
-        $fleet = null;
+        $fleets = [];
         $devices = [];
+        $holds = [];
         foreach ($targets as $t) {
-            if ($t['is_active'] && $t['scope'] === 'fleet') {
-                $fleet = $t;
-            } elseif ($t['is_active'] && $t['scope'] === 'device') {
+            if (!$t['is_active']) {
+                continue;
+            }
+            if (($t['mode'] ?? 'target') === 'hold') {
+                $holds[] = $t;
+            }
+            if ($t['scope'] === 'fleet') {
+                $fleets[] = $t;
+            } elseif ($t['scope'] === 'device') {
                 $devices[] = $t;
             }
         }
 
+        // Backward-compatible single fleet (prefer lynx_led, else first).
+        $fleet = null;
+        foreach ($fleets as $f) {
+            if (($f['device_type'] ?? '') === 'lynx_led') {
+                $fleet = $f;
+                break;
+            }
+        }
+        if ($fleet === null && $fleets !== []) {
+            $fleet = $fleets[0];
+        }
+
         Response::json([
             'fleet' => $fleet,
+            'fleets' => $fleets,
             'devices' => $devices,
+            'holds' => $holds,
             'targets' => $targets,
+            'auto' => OtaAutoSettings::get(),
         ]);
+    }
+
+    /** GET /api/admin/ota/auto — global auto-check policy. */
+    public static function getAuto(): void
+    {
+        self::ensureDb();
+        AuthService::requireUser(['administrator', 'operator']);
+        Response::json(['ok' => true, 'auto' => OtaAutoSettings::get()]);
+    }
+
+    /**
+     * PUT/POST /api/admin/ota/auto
+     * Body: enabled?, allow_prerelease?, min_interval_ms?, github_cache_ttl_ms?
+     */
+    public static function putAuto(): void
+    {
+        self::ensureDb();
+        $auth = AuthService::requireUser(['administrator', 'operator']);
+        $body = Request::jsonBody();
+        $auto = OtaAutoSettings::put($body, $auth['user']['id']);
+        Activity::log('ota.auto_policy', $auth['user']['id'], null, $auto);
+        Response::json(['ok' => true, 'auto' => $auto]);
     }
 
     /**
      * POST /api/admin/ota/targets
-     * Body: scope=fleet|device, release_tag, version, manifest_url?, artifact_url?,
+     * Body: scope=fleet|device, mode=target|hold, device_type? (fleet),
+     *       release_tag, version, manifest_url?, artifact_url?,
      *       sha256?, min_hw?, device_id? (required for device), nudge?=true
      */
     public static function setTarget(): void
     {
         self::ensureDb();
+        SchemaPatch::ensureDeviceType();
+        SchemaPatch::ensureOtaAutoColumns();
         $auth = AuthService::requireUser(['administrator', 'operator']);
         $body = Request::jsonBody();
 
@@ -84,77 +136,116 @@ final class AdminOtaController
             Response::error('invalid_scope', 'scope must be fleet or device', 400);
         }
 
+        $mode = isset($body['mode']) ? strtolower(trim((string) $body['mode'])) : 'target';
+        if (!in_array($mode, ['target', 'hold'], true)) {
+            Response::error('invalid_mode', 'mode must be target or hold', 400);
+        }
+
         $deviceId = null;
+        $deviceType = null;
         if ($scope === 'device') {
             $rawId = isset($body['device_id']) ? strtolower(trim((string) $body['device_id'])) : '';
             if ($rawId === '' || !DeviceAuth::isUuid($rawId)) {
                 Response::error('invalid_device_id', 'device_id UUID required for device scope', 400);
             }
             $deviceId = $rawId;
+        } else {
+            $rawType = isset($body['device_type']) ? strtolower(trim((string) $body['device_type'])) : 'lynx_led';
+            if ($rawType === '') {
+                $rawType = 'lynx_led';
+            }
+            if (!in_array($rawType, DeviceTypes::known(), true)) {
+                Response::error(
+                    'invalid_device_type',
+                    'device_type must be a known product key',
+                    400
+                );
+            }
+            $deviceType = $rawType;
         }
 
-        $releaseTag = isset($body['release_tag']) ? trim((string) $body['release_tag']) : '';
-        $version = isset($body['version']) ? trim((string) $body['version']) : '';
-        $manifestUrl = self::optionalHttps($body['manifest_url'] ?? null, 'manifest_url');
-        $artifactUrl = self::optionalHttps($body['artifact_url'] ?? null, 'artifact_url');
-        $sha256 = self::optionalSha256($body['sha256'] ?? null);
-        $minHw = isset($body['min_hw']) ? trim((string) $body['min_hw']) : null;
-        if ($minHw === '') {
+        if ($mode === 'hold') {
+            $releaseTag = isset($body['release_tag']) ? trim((string) $body['release_tag']) : 'hold';
+            $version = isset($body['version']) ? trim((string) $body['version']) : 'hold';
+            if ($releaseTag === '') {
+                $releaseTag = 'hold';
+            }
+            if ($version === '') {
+                $version = 'hold';
+            }
+            $manifestUrl = null;
+            $artifactUrl = null;
+            $sha256 = null;
             $minHw = null;
-        }
-        if ($minHw !== null && strlen($minHw) > 64) {
-            Response::error('invalid_min_hw', 'min_hw too long', 400);
-        }
+            $nudge = false;
+        } else {
+            $releaseTag = isset($body['release_tag']) ? trim((string) $body['release_tag']) : '';
+            $version = isset($body['version']) ? trim((string) $body['version']) : '';
+            $manifestUrl = self::optionalHttps($body['manifest_url'] ?? null, 'manifest_url');
+            $artifactUrl = self::optionalHttps($body['artifact_url'] ?? null, 'artifact_url');
+            $sha256 = self::optionalSha256($body['sha256'] ?? null);
+            $minHw = isset($body['min_hw']) ? trim((string) $body['min_hw']) : null;
+            if ($minHw === '') {
+                $minHw = null;
+            }
+            if ($minHw !== null && strlen($minHw) > 64) {
+                Response::error('invalid_min_hw', 'min_hw too long', 400);
+            }
 
-        if ($releaseTag === '' || strlen($releaseTag) > 64) {
-            Response::error('invalid_release_tag', 'release_tag is required (max 64)', 400);
-        }
-        if ($version === '') {
-            // Allow deriving version from release_tag (e.g. v1.2.3 → 1.2.3).
-            $version = ltrim($releaseTag, 'vV');
-        }
-        if ($version === '' || strlen($version) > 32) {
-            Response::error('invalid_version', 'version is required (max 32)', 400);
-        }
+            if ($releaseTag === '' || strlen($releaseTag) > 64) {
+                Response::error('invalid_release_tag', 'release_tag is required (max 64)', 400);
+            }
+            if ($version === '') {
+                $version = ltrim($releaseTag, 'vV');
+            }
+            if ($version === '' || strlen($version) > 32) {
+                Response::error('invalid_version', 'version is required (max 32)', 400);
+            }
 
-        $nudge = !isset($body['nudge']) || self::truthy($body['nudge']);
+            $nudge = !isset($body['nudge']) || self::truthy($body['nudge']);
 
-        // If only manifest_url given, try to fill artifact_url / sha256 / version / min_hw.
-        if ($manifestUrl !== null && ($artifactUrl === null || $sha256 === null)) {
-            $fetched = self::fetchManifest($manifestUrl);
-            if ($fetched !== null) {
-                if ($artifactUrl === null && isset($fetched['url'])) {
-                    $artifactUrl = self::optionalHttps($fetched['url'], 'manifest.url');
-                }
-                if ($sha256 === null && isset($fetched['sha256'])) {
-                    $sha256 = self::optionalSha256($fetched['sha256']);
-                }
-                if (isset($fetched['version']) && is_string($fetched['version']) && trim($fetched['version']) !== '') {
-                    // Prefer explicit body version; only fill if caller left default from tag alone.
-                    if (!isset($body['version']) || trim((string) $body['version']) === '') {
-                        $version = substr(trim($fetched['version']), 0, 32);
+            if ($manifestUrl !== null && ($artifactUrl === null || $sha256 === null)) {
+                $fetched = self::fetchManifest($manifestUrl);
+                if ($fetched !== null) {
+                    if ($artifactUrl === null && isset($fetched['url'])) {
+                        $artifactUrl = self::optionalHttps($fetched['url'], 'manifest.url');
+                    }
+                    if ($sha256 === null && isset($fetched['sha256'])) {
+                        $sha256 = self::optionalSha256($fetched['sha256']);
+                    }
+                    if (isset($fetched['version']) && is_string($fetched['version']) && trim($fetched['version']) !== '') {
+                        if (!isset($body['version']) || trim((string) $body['version']) === '') {
+                            $version = substr(trim($fetched['version']), 0, 32);
+                        }
+                    }
+                    if ($minHw === null && isset($fetched['min_hw']) && is_string($fetched['min_hw'])) {
+                        $mh = trim($fetched['min_hw']);
+                        $minHw = $mh !== '' ? substr($mh, 0, 64) : null;
                     }
                 }
-                if ($minHw === null && isset($fetched['min_hw']) && is_string($fetched['min_hw'])) {
-                    $mh = trim($fetched['min_hw']);
-                    $minHw = $mh !== '' ? substr($mh, 0, 64) : null;
-                }
+            }
+
+            if ($nudge && ($artifactUrl === null || $sha256 === null)) {
+                Response::error(
+                    'missing_artifact',
+                    'artifact_url and sha256 are required to nudge (provide them or a resolvable manifest_url)',
+                    400
+                );
             }
         }
 
-        if ($nudge && ($artifactUrl === null || $sha256 === null)) {
-            Response::error(
-                'missing_artifact',
-                'artifact_url and sha256 are required to nudge (provide them or a resolvable manifest_url)',
-                400
-            );
+        if (strlen($releaseTag) > 64) {
+            Response::error('invalid_release_tag', 'release_tag too long', 400);
+        }
+        if (strlen($version) > 32) {
+            Response::error('invalid_version', 'version too long', 400);
         }
 
         $pdo = Database::pdo();
 
         if ($scope === 'device') {
             $dev = $pdo->prepare(
-                'SELECT id, serial, status FROM devices WHERE id = :id LIMIT 1'
+                'SELECT id, serial, status, device_type FROM devices WHERE id = :id LIMIT 1'
             );
             $dev->execute([':id' => $deviceId]);
             $device = $dev->fetch(PDO::FETCH_ASSOC);
@@ -164,6 +255,10 @@ final class AdminOtaController
             if (in_array((string) $device['status'], ['revoked', 'retired'], true)) {
                 Response::error('conflict', 'Device is ' . $device['status'], 409);
             }
+            $deviceType = strtolower(trim((string) ($device['device_type'] ?? 'lynx_led')));
+            if ($deviceType === '') {
+                $deviceType = 'lynx_led';
+            }
         }
 
         $now = self::nowMs();
@@ -172,10 +267,15 @@ final class AdminOtaController
         $pdo->beginTransaction();
         try {
             if ($scope === 'fleet') {
-                $pdo->exec(
+                $deact = $pdo->prepare(
                     "UPDATE ota_targets SET is_active = 0
-                     WHERE scope = 'fleet' AND is_active = 1"
+                     WHERE scope = 'fleet' AND is_active = 1
+                       AND (
+                         device_type = :device_type
+                         OR (:device_type = 'lynx_led' AND (device_type IS NULL OR device_type = ''))
+                       )"
                 );
+                $deact->execute([':device_type' => $deviceType]);
             } else {
                 $deact = $pdo->prepare(
                     "UPDATE ota_targets SET is_active = 0
@@ -186,16 +286,18 @@ final class AdminOtaController
 
             $ins = $pdo->prepare(
                 'INSERT INTO ota_targets
-                    (id, scope, device_id, release_tag, version, manifest_url, artifact_url,
+                    (id, scope, mode, device_id, device_type, release_tag, version, manifest_url, artifact_url,
                      sha256, min_hw, set_by_user_id, set_at, is_active)
                  VALUES
-                    (:id, :scope, :device_id, :release_tag, :version, :manifest_url, :artifact_url,
+                    (:id, :scope, :mode, :device_id, :device_type, :release_tag, :version, :manifest_url, :artifact_url,
                      :sha256, :min_hw, :set_by_user_id, :set_at, 1)'
             );
             $ins->execute([
                 ':id' => $targetId,
                 ':scope' => $scope,
+                ':mode' => $mode,
                 ':device_id' => $deviceId,
+                ':device_type' => $deviceType,
                 ':release_tag' => $releaseTag,
                 ':version' => $version,
                 ':manifest_url' => $manifestUrl,
@@ -207,11 +309,12 @@ final class AdminOtaController
             ]);
 
             $nudged = [];
-            if ($nudge && $artifactUrl !== null && $sha256 !== null) {
+            if ($mode === 'target' && $nudge && $artifactUrl !== null && $sha256 !== null) {
                 $nudged = self::enqueueNudges(
                     $pdo,
                     $scope,
                     $deviceId,
+                    $deviceType,
                     $version,
                     $artifactUrl,
                     $sha256,
@@ -231,6 +334,8 @@ final class AdminOtaController
         Activity::log('ota.target_set', $auth['user']['id'], $deviceId, [
             'target_id' => $targetId,
             'scope' => $scope,
+            'mode' => $mode,
+            'device_type' => $deviceType,
             'release_tag' => $releaseTag,
             'version' => $version,
             'nudge_count' => count($nudged),
@@ -248,6 +353,7 @@ final class AdminOtaController
     public static function nudgeTarget(): void
     {
         self::ensureDb();
+        SchemaPatch::ensureOtaAutoColumns();
         $auth = AuthService::requireUser(['administrator', 'operator']);
         $targetId = self::routeTargetId();
 
@@ -258,6 +364,9 @@ final class AdminOtaController
         }
         if (!(int) $row['is_active']) {
             Response::error('conflict', 'OTA target is inactive', 409);
+        }
+        if (($row['mode'] ?? 'target') === 'hold') {
+            Response::error('conflict', 'Cannot nudge a hold target', 409);
         }
 
         $artifactUrl = $row['artifact_url'] !== null ? (string) $row['artifact_url'] : null;
@@ -301,10 +410,12 @@ final class AdminOtaController
 
         $scope = (string) $row['scope'];
         $deviceId = $row['device_id'] !== null ? (string) $row['device_id'] : null;
+        $deviceType = $row['device_type'] !== null ? (string) $row['device_type'] : null;
         $nudged = self::enqueueNudges(
             $pdo,
             $scope,
             $deviceId,
+            $deviceType,
             $version,
             $artifactUrl,
             $sha256,
@@ -329,6 +440,7 @@ final class AdminOtaController
     public static function deactivateTarget(): void
     {
         self::ensureDb();
+        SchemaPatch::ensureOtaAutoColumns();
         $auth = AuthService::requireUser(['administrator', 'operator']);
         $targetId = self::routeTargetId();
 
@@ -344,6 +456,7 @@ final class AdminOtaController
         Activity::log('ota.target_deactivated', $auth['user']['id'], $row['device_id'] ?? null, [
             'target_id' => $targetId,
             'scope' => $row['scope'],
+            'mode' => $row['mode'] ?? 'target',
         ]);
 
         Response::json(['ok' => true, 'target_id' => $targetId, 'is_active' => false]);
@@ -356,6 +469,7 @@ final class AdminOtaController
         PDO $pdo,
         string $scope,
         ?string $deviceId,
+        ?string $deviceType,
         string $version,
         string $artifactUrl,
         string $sha256,
@@ -370,15 +484,19 @@ final class AdminOtaController
             $serial = $serialStmt->fetchColumn();
             $targets[$deviceId] = $serial !== false ? (string) $serial : null;
         } else {
-            // Fleet nudge: claimed/online/offline devices without an active per-device pin.
+            // Fleet nudge: matching device_type, no active per-device pin/hold.
+            $type = $deviceType !== null && $deviceType !== '' ? $deviceType : 'lynx_led';
             $sql = "SELECT d.id, d.serial
                     FROM devices d
                     WHERE d.status NOT IN ('revoked', 'retired', 'pre_provisioned')
+                      AND d.device_type = :device_type
                       AND NOT EXISTS (
                         SELECT 1 FROM ota_targets t
                         WHERE t.scope = 'device' AND t.is_active = 1 AND t.device_id = d.id
                       )";
-            foreach ($pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute([':device_type' => $type]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) {
                 $targets[(string) $r['id']] = (string) $r['serial'];
             }
         }
@@ -434,11 +552,12 @@ final class AdminOtaController
     private static function loadTarget(PDO $pdo, string $id): ?array
     {
         $stmt = $pdo->prepare(
-            'SELECT t.id, t.scope, t.device_id, t.release_tag, t.version,
+            'SELECT t.id, t.scope, t.mode, t.device_id, t.device_type, t.release_tag, t.version,
                     t.manifest_url, t.artifact_url, t.sha256, t.min_hw,
                     t.set_by_user_id, t.set_at, t.is_active,
                     d.serial AS device_serial, d.display_name AS device_display_name,
                     d.firmware_version AS device_firmware_version, d.status AS device_status,
+                    d.device_type AS device_row_type,
                     u.email AS set_by_email
              FROM ota_targets t
              LEFT JOIN devices d ON d.id = t.device_id
@@ -454,10 +573,16 @@ final class AdminOtaController
     /** @param array<string, mixed> $row */
     private static function publicTarget(array $row): array
     {
+        $deviceType = $row['device_type'] ?? null;
+        if (($deviceType === null || $deviceType === '') && isset($row['device_row_type'])) {
+            $deviceType = $row['device_row_type'];
+        }
         return [
             'id' => $row['id'],
             'scope' => $row['scope'],
+            'mode' => $row['mode'] ?? 'target',
             'device_id' => $row['device_id'],
+            'device_type' => $deviceType,
             'device_serial' => $row['device_serial'] ?? null,
             'device_display_name' => $row['device_display_name'] ?? null,
             'device_firmware_version' => $row['device_firmware_version'] ?? null,

@@ -110,7 +110,9 @@ export type ClaimQr = {
 export type OtaTarget = {
   id: string
   scope: 'fleet' | 'device' | string
+  mode?: 'target' | 'hold' | string
   device_id?: string | null
+  device_type?: string | null
   device_serial?: string | null
   device_display_name?: string | null
   device_firmware_version?: string | null
@@ -125,6 +127,13 @@ export type OtaTarget = {
   set_by_email?: string | null
   set_at?: number | null
   is_active: boolean
+}
+
+export type OtaAutoPolicy = {
+  enabled: boolean
+  allow_prerelease: boolean
+  min_interval_ms: number
+  github_cache_ttl_ms: number
 }
 
 export type OtaNudgeResult = {
@@ -444,8 +453,11 @@ export async function listInventory(deviceType?: string | null): Promise<{
 
 export async function listOtaTargets(includeInactive = false): Promise<{
   fleet: OtaTarget | null
+  fleets: OtaTarget[]
   devices: OtaTarget[]
+  holds: OtaTarget[]
   targets: OtaTarget[]
+  auto?: OtaAutoPolicy
   error?: string
   message?: string
 }> {
@@ -453,13 +465,18 @@ export async function listOtaTargets(includeInactive = false): Promise<{
   const res = await apiFetch(`/admin/ota/targets${q}`)
   const body = await parseJson<{
     fleet: OtaTarget | null
+    fleets?: OtaTarget[]
     devices: OtaTarget[]
+    holds?: OtaTarget[]
     targets: OtaTarget[]
+    auto?: OtaAutoPolicy
   }>(res)
   if (!res.ok) {
     return {
       fleet: null,
+      fleets: [],
       devices: [],
+      holds: [],
       targets: [],
       error: body.error,
       message: body.message,
@@ -467,15 +484,20 @@ export async function listOtaTargets(includeInactive = false): Promise<{
   }
   return {
     fleet: body.fleet ?? null,
+    fleets: body.fleets ?? (body.fleet ? [body.fleet] : []),
     devices: body.devices ?? [],
+    holds: body.holds ?? [],
     targets: body.targets ?? [],
+    auto: body.auto,
   }
 }
 
 export async function setOtaTarget(input: {
   scope: 'fleet' | 'device'
+  mode?: 'target' | 'hold'
   device_id?: string
-  release_tag: string
+  device_type?: string
+  release_tag?: string
   version?: string
   manifest_url?: string
   artifact_url?: string
@@ -491,6 +513,29 @@ export async function setOtaTarget(input: {
 }> {
   const res = await apiFetch('/admin/ota/targets', {
     method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return parseJson(res)
+}
+
+export async function getOtaAuto(): Promise<{
+  ok?: boolean
+  auto?: OtaAutoPolicy
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch('/admin/ota/auto')
+  return parseJson(res)
+}
+
+export async function putOtaAuto(input: Partial<OtaAutoPolicy>): Promise<{
+  ok?: boolean
+  auto?: OtaAutoPolicy
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch('/admin/ota/auto', {
+    method: 'PUT',
     body: JSON.stringify(input),
   })
   return parseJson(res)
