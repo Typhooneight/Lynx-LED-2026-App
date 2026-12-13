@@ -9,6 +9,7 @@ use Lynx\Auth\DeviceAuth;
 use Lynx\ColourGroups;
 use Lynx\Database;
 use Lynx\DeviceAccess;
+use Lynx\DeviceTypes;
 use Lynx\Provisioning;
 use Lynx\Request;
 use Lynx\Response;
@@ -100,7 +101,9 @@ final class OwnerDeviceController
         $deviceId = self::routeDeviceId();
         $ctx = DeviceAccess::requireControl($deviceId);
         $pdo = Database::pdo();
-        $deviceType = (string) ($ctx['device']['device_type'] ?? 'lynx_led');
+        $deviceType = DeviceTypes::normalizeOrDefault(
+            isset($ctx['device']['device_type']) ? (string) $ctx['device']['device_type'] : null
+        );
 
         $stmt = $pdo->prepare(
             'SELECT device_id, master_level, power_on, active_preset, fade_ms,
@@ -131,8 +134,8 @@ final class OwnerDeviceController
                     'updated_at' => null,
                 ],
             ];
-            // iOS PoolMan decodes top-level raw_state for temps / pump modes.
-            if ($deviceType === 'lynx_poolman') {
+            // Non-LED products (PoolMan, future garden/pool controllers) expose raw_state.
+            if (DeviceTypes::exposesRawState($deviceType)) {
                 $payload['raw_state'] = null;
             }
             Response::json($payload);
@@ -157,7 +160,7 @@ final class OwnerDeviceController
                 : null,
             'state' => self::formatState($row),
         ];
-        if ($deviceType === 'lynx_poolman') {
+        if (DeviceTypes::exposesRawState($deviceType)) {
             $payload['raw_state'] = self::decodeRawState($row['raw_state_json'] ?? null);
         }
         Response::json($payload);
@@ -754,7 +757,7 @@ final class OwnerDeviceController
         return [
             'id' => strtolower((string) $row['id']),
             'serial' => $row['serial'],
-            'device_type' => $row['device_type'] ?? 'lynx_led',
+            'device_type' => $row['device_type'] ?? DeviceTypes::DEFAULT,
             'display_name' => $row['display_name'] ?? null,
             'location_id' => isset($row['location_id']) && $row['location_id'] !== null
                 ? strtolower((string) $row['location_id'])

@@ -17,22 +17,12 @@ final class SchemaPatch
 
     /**
      * Known product keys for devices.device_type.
-     * Built-ins plus any device_type from the editable firmware repository catalog.
+     * Delegates to DeviceTypes (built-ins ∪ firmware repository catalog).
      * @return list<string>
      */
     public static function knownDeviceTypes(): array
     {
-        $types = ['lynx_led', 'lynx_poolman'];
-        try {
-            foreach (FirmwareReposStore::deviceTypes() as $t) {
-                if ($t !== '' && !in_array($t, $types, true)) {
-                    $types[] = $t;
-                }
-            }
-        } catch (\Throwable) {
-            // DB unavailable during early bootstrap — fall back to built-ins.
-        }
-        return $types;
+        return DeviceTypes::known();
     }
 
     /** Ensure devices.display_name exists (Settings rename). */

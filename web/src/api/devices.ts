@@ -70,6 +70,7 @@ export type InventoryDevice = {
   id: string
   serial: string
   device_type?: string | null
+  device_type_label?: string | null
   display_name?: string | null
   status: string
   connection_status?: string | null
@@ -84,6 +85,13 @@ export type InventoryDevice = {
   created_at?: number
   hw_revision?: string | null
   notes?: string | null
+}
+
+export type DeviceTypeCatalogEntry = {
+  device_type: string
+  label: string
+  builtin: boolean
+  raw_state: boolean
 }
 
 export type ClaimQr = {
@@ -402,17 +410,36 @@ export async function revokeShare(
   return parseJson(res)
 }
 
-export async function listInventory(): Promise<{
+export async function listInventory(deviceType?: string | null): Promise<{
   devices: InventoryDevice[]
+  device_types: DeviceTypeCatalogEntry[]
+  filter?: { device_type?: string | null }
   error?: string
   message?: string
 }> {
-  const res = await apiFetch('/admin/devices')
-  const body = await parseJson<{ devices: InventoryDevice[] }>(res)
+  const qs =
+    deviceType && deviceType.trim() !== ''
+      ? `?device_type=${encodeURIComponent(deviceType.trim())}`
+      : ''
+  const res = await apiFetch(`/admin/devices${qs}`)
+  const body = await parseJson<{
+    devices: InventoryDevice[]
+    device_types?: DeviceTypeCatalogEntry[]
+    filter?: { device_type?: string | null }
+  }>(res)
   if (!res.ok) {
-    return { devices: [], error: body.error, message: body.message }
+    return {
+      devices: [],
+      device_types: body.device_types ?? [],
+      error: body.error,
+      message: body.message,
+    }
   }
-  return { devices: body.devices ?? [] }
+  return {
+    devices: body.devices ?? [],
+    device_types: body.device_types ?? [],
+    filter: body.filter,
+  }
 }
 
 export async function listOtaTargets(includeInactive = false): Promise<{

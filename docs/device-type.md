@@ -1,7 +1,7 @@
 # Device type column
 
-**Version:** `0.20.0-provisioning-qr`  
-**Audience:** Admin register, iOS product chrome, per-product OTA / commands
+**Version:** `0.21.0-multi-device`  
+**Audience:** Admin register / inventory, iOS product chrome, per-product OTA / commands
 
 ## Column
 
@@ -9,15 +9,19 @@
 |--------|------|---------|--------|
 | `devices.device_type` | `VARCHAR(32) NOT NULL` | `lynx_led` | Product key for inventory / UI / OTA |
 
-Known values (enforced on register):
+Known values (enforced on register + inventory filter):
 
-| `device_type` | Product |
-|--------------|---------|
-| `lynx_led` | Lynx LED Driver |
-| `lynx_poolman` | Lynx PoolMan |
+| `device_type` | Product | Notes |
+|--------------|---------|--------|
+| `lynx_led` | Lynx LED Driver | Built-in |
+| `lynx_poolman` | Lynx PoolMan | Built-in |
+| *(catalog)* | Any key added via Admin firmware repositories | e.g. garden watering, additional pool controllers |
 
+Registry: `api/src/DeviceTypes.php` (labels, command allowlists, `raw_state` policy, serial prefixes).  
 Migration: `sql/migrations/0004_device_type.sql`  
 Ace Host auto-apply: `SchemaPatch::ensureDeviceType()` on list / register / claim / device access.
+
+Adding a product: create a firmware GitHub repo entry on the USB flash page (`POST /api/admin/firmware/repositories`). That `device_type` becomes a valid register / filter key without a schema change.
 
 ## API
 
@@ -43,11 +47,20 @@ On success the API sets **`display_name`** to `{product label}-{last4 of serial}
 | `lynx_poolman` | `Lynx PoolMan` | `Lynx PoolMan-A3F2` |
 | `lynx_led` | `Lynx LED` | `Lynx LED-ABCD` |
 
+Auto-generated serials use a type prefix (`LYNX-…`, `PMAN-…`, or derived for catalog types).
+
 Returned in the register JSON as `display_name` and `provisioning_blob.name` (for BLE / FACTORY write). Claim QR uses opaque `claim.qr_payload` (not a web URL) — see [`provisioning-qr-spec.md`](provisioning-qr-spec.md). Owners can rename later via Settings.
 
 ### List / inventory / claim
 
-`GET /api/devices`, `GET /api/admin/devices`, and claim success payloads include `device_type`.
+`GET /api/devices`, claim success payloads include `device_type`.
+
+`GET /api/admin/devices` — field inventory. Optional `?device_type=lynx_poolman` filters rows. Response includes:
+
+- `devices[]` with `device_type` + `device_type_label`
+- `device_types[]` catalog (`device_type`, `label`, `builtin`, `raw_state`)
+- `filter.device_type`
+- `connection_statuses`
 
 ### Claim provisioning mode
 
@@ -55,16 +68,17 @@ Claim returns `provisioning.mode = "bluetooth"` (BLE Wi‑Fi handoff on ESP32+).
 
 ### Commands (device_type-aware)
 
-`POST /api/devices/{id}/commands` (and admin alias) allowlist:
+`POST /api/devices/{id}/commands` (and admin alias) allowlist via `DeviceTypes::allowedOps()`:
 
 | Ops | Applies to |
 |-----|------------|
-| `set_levels`, `recall_preset`, `set_master`, `set_power`, `set_fade`, `set_colour_cycle` | All (LED) |
+| `set_levels`, `recall_preset`, `set_master`, `set_power`, `set_fade`, `set_colour_cycle` | All (LED surface) |
 | `ota_nudge`, `ping` | All |
 | `set_pump`, `set_solar`, `set_light`, `set_name`, `set_location` | `lynx_poolman` only |
 
-Unknown op → `400 invalid_op`.
+Unknown op → `400 invalid_op`. New product-specific ops are added in `DeviceTypes` when firmware lands.
 
-### State readback (PoolMan)
+### State readback
 
-`GET /api/devices/{id}/state` keeps the existing LED `state` object. For `device_type=lynx_poolman` it also returns top-level `raw_state` decoded from `device_state.raw_state_json` (device POST body), or `null` when no row / empty. LED responses omit `raw_state`.
+`GET /api/devices/{id}/state` always returns the LED `state` object and `device_type`.  
+When `DeviceTypes::exposesRawState(device_type)` is true (PoolMan and any non-LED catalog product), the response also includes top-level `raw_state` decoded from `device_state.raw_state_json` (device POST body), or `null` when empty. LED responses omit `raw_state`.

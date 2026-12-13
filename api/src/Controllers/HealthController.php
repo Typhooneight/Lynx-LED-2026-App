@@ -5,6 +5,7 @@ namespace Lynx\Controllers;
 
 use Lynx\Config;
 use Lynx\Database;
+use Lynx\DeviceTypes;
 use Lynx\Response;
 
 final class HealthController
@@ -24,8 +25,9 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.20.0-provisioning-qr',
+            'version' => '0.21.0-multi-device',
             'app_base' => Config::get('app_base'),
+            'device_types' => DeviceTypes::catalog(),
             'db' => [
                 'name_set' => $dbName !== '',
                 'local_config' => $hasLocalConfig,
@@ -65,7 +67,7 @@ final class HealthController
                 'share_revoke' => 'POST /api/devices/{id}/shares/revoke',
             ],
             'admin_api' => [
-                'inventory' => 'GET /api/admin/devices',
+                'inventory' => 'GET /api/admin/devices?device_type=',
                 'register' => 'POST /api/admin/devices/register',
                 'unregister' => 'POST|DELETE /api/admin/devices/{id}',
                 'reissue_claim' => 'POST /api/admin/devices/{id}/reissue-claim',

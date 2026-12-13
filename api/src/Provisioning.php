@@ -38,12 +38,7 @@ final class Provisioning
      */
     public static function productLabel(string $deviceType): string
     {
-        $deviceType = strtolower(trim($deviceType));
-        return match ($deviceType) {
-            'lynx_poolman' => 'Lynx PoolMan',
-            'lynx_led' => 'Lynx LED',
-            default => self::labelFromDeviceTypeKey($deviceType),
-        };
+        return DeviceTypes::productLabel($deviceType);
     }
 
     /**
@@ -247,20 +242,4 @@ final class Provisioning
         return self::CONNECTION_STATUS_LABELS[$status] ?? $status;
     }
 
-    private static function labelFromDeviceTypeKey(string $deviceType): string
-    {
-        if ($deviceType === '') {
-            return 'Lynx Device';
-        }
-        // lynx_garden_water → Lynx Garden Water
-        $parts = explode('_', $deviceType);
-        if ($parts !== [] && strtolower($parts[0]) === 'lynx') {
-            array_shift($parts);
-        }
-        $words = array_map(static function (string $p): string {
-            return $p === '' ? '' : strtoupper($p[0]) . strtolower(substr($p, 1));
-        }, $parts);
-        $tail = trim(implode(' ', array_filter($words)));
-        return $tail !== '' ? 'Lynx ' . $tail : 'Lynx Device';
-    }
 }

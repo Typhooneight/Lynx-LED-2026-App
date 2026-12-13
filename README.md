@@ -165,8 +165,8 @@ Auth on every device route: `Authorization: Bearer <device_token>` (or `X-Device
 | GET | `/lynx_led/api/devices/{device_id}/shares` | List invites + shares |
 | POST | `/lynx_led/api/devices/{device_id}/shares/accept` | Invitee accept |
 | POST | `/lynx_led/api/devices/{device_id}/shares/revoke` | Revoke invite or share |
-| GET | `/lynx_led/api/admin/devices` | Staff inventory (status / serial / owner) |
-| POST | `/lynx_led/api/admin/devices/register` | Admin / Operator — pre-provision + claim secret once (`device_type`: `lynx_led` \| `lynx_poolman`) |
+| GET | `/lynx_led/api/admin/devices` | Staff inventory (`?device_type=` filter; returns `device_types` catalog) |
+| POST | `/lynx_led/api/admin/devices/register` | Admin / Operator — pre-provision + claim secret once (`device_type`: built-ins or firmware catalog keys) |
 | POST | `/lynx_led/api/admin/devices/{device_id}/reissue-claim` | Admin / Operator — rotate claim secret + return claim QR URL once |
 | POST | `/lynx_led/api/admin/devices/{device_id}/issue-token` | Admin / Operator — mint `device_token` once (smoke / SoftAP) |
 | POST | `/lynx_led/api/admin/devices/{device_id}/commands` | Admin / Operator — same enqueue |
@@ -196,7 +196,7 @@ Admin UI: `/lynx_led/admin/flash` (`esptool-js` + Web Serial). Safari unsupporte
 
 ### Device type + Bluetooth provision
 
-- `devices.device_type` (`lynx_led` \| `lynx_poolman`) — [`docs/device-type.md`](docs/device-type.md).
+- `devices.device_type` (`lynx_led` \| `lynx_poolman` ∪ firmware catalog) — [`docs/device-type.md`](docs/device-type.md); registry `api/src/DeviceTypes.php`.
 - Claim returns `provisioning.mode = "bluetooth"` (`ble_name_prefix: Lynx-`). SoftAP is **legacy** (ESP8266) — [`docs/softap-wifi-handoff.md`](docs/softap-wifi-handoff.md).
 
 ---

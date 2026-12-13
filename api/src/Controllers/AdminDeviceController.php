@@ -10,6 +10,7 @@ use Lynx\ColourGroups;
 use Lynx\Config;
 use Lynx\Database;
 use Lynx\DeviceAccess;
+use Lynx\DeviceTypes;
 use Lynx\Provisioning;
 use Lynx\Request;
 use Lynx\Response;
@@ -26,7 +27,7 @@ final class AdminDeviceController
     private const CLAIM_TTL_MS = 72 * 60 * 60 * 1000;
     private const SERIAL_RE = '/^[A-Z0-9][A-Z0-9\-]{5,31}$/';
 
-    /** GET /api/admin/devices — inventory stub (status / serial / owner) */
+    /** GET /api/admin/devices — inventory (optional ?device_type=) */
     public static function inventory(): void
     {
         self::ensureDb();
@@ -36,25 +37,53 @@ final class AdminDeviceController
         AuthService::requireUser(['administrator', 'operator']);
         $pdo = Database::pdo();
 
-        $stmt = $pdo->query(
-            "SELECT d.id, d.serial, d.device_type, d.display_name, d.status, d.connection_status,
-                    d.connection_status_updated_at, d.owner_user_id, d.firmware_version,
-                    d.last_seen_at, d.claimed_at, d.created_at, d.hw_revision, d.notes,
-                    u.email AS owner_email, u.display_name AS owner_display_name
-             FROM devices d
-             LEFT JOIN users u ON u.id = d.owner_user_id
-             WHERE d.status <> 'retired'
-             ORDER BY d.created_at DESC
-             LIMIT 500"
-        );
-        $rows = $stmt !== false ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
+        $typeFilter = isset($_GET['device_type']) ? DeviceTypes::normalize((string) $_GET['device_type']) : '';
+        if ($typeFilter !== '' && !DeviceTypes::isKnown($typeFilter)) {
+            Response::error(
+                'invalid_device_type',
+                'device_type must be one of: ' . implode(', ', DeviceTypes::known()),
+                400
+            );
+        }
+
+        $sql = "SELECT d.id, d.serial, d.device_type, d.display_name, d.status, d.connection_status,
+                       d.connection_status_updated_at, d.owner_user_id, d.firmware_version,
+                       d.last_seen_at, d.claimed_at, d.created_at, d.hw_revision, d.notes,
+                       u.email AS owner_email, u.display_name AS owner_display_name
+                FROM devices d
+                LEFT JOIN users u ON u.id = d.owner_user_id
+                WHERE d.status <> 'retired'";
+        $params = [];
+        if ($typeFilter !== '') {
+            $sql .= ' AND d.device_type = :device_type';
+            $params[':device_type'] = $typeFilter;
+        }
+        $sql .= ' ORDER BY d.created_at DESC LIMIT 500';
+
+        $stmt = $params === []
+            ? $pdo->query($sql)
+            : $pdo->prepare($sql);
+        if ($stmt === false) {
+            Response::json([
+                'devices' => [],
+                'device_types' => DeviceTypes::catalog(),
+                'filter' => ['device_type' => $typeFilter !== '' ? $typeFilter : null],
+                'connection_statuses' => Provisioning::CONNECTION_STATUS_LABELS,
+            ]);
+        }
+        if ($params !== []) {
+            $stmt->execute($params);
+        }
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $devices = [];
         foreach ($rows as $row) {
             $conn = (string) ($row['connection_status'] ?? 'not_connected');
+            $dtype = (string) ($row['device_type'] ?? DeviceTypes::DEFAULT);
             $devices[] = [
                 'id' => strtolower((string) $row['id']),
                 'serial' => $row['serial'],
-                'device_type' => $row['device_type'] ?? 'lynx_led',
+                'device_type' => $dtype,
+                'device_type_label' => DeviceTypes::productLabel($dtype),
                 'display_name' => $row['display_name'],
                 'status' => $row['status'],
                 'connection_status' => $conn,
@@ -76,6 +105,8 @@ final class AdminDeviceController
 
         Response::json([
             'devices' => $devices,
+            'device_types' => DeviceTypes::catalog(),
+            'filter' => ['device_type' => $typeFilter !== '' ? $typeFilter : null],
             'connection_statuses' => Provisioning::CONNECTION_STATUS_LABELS,
         ]);
     }
@@ -90,9 +121,20 @@ final class AdminDeviceController
         $auth = AuthService::requireUser(['administrator', 'operator']);
         $body = Request::jsonBody();
 
+        $deviceType = DeviceTypes::normalizeOrDefault(
+            isset($body['device_type']) ? (string) $body['device_type'] : null
+        );
+        if (!DeviceTypes::isKnown($deviceType)) {
+            Response::error(
+                'invalid_device_type',
+                'device_type must be one of: ' . implode(', ', DeviceTypes::known()),
+                400
+            );
+        }
+
         $serial = isset($body['serial']) ? strtoupper(trim((string) $body['serial'])) : '';
         if ($serial === '') {
-            $serial = self::generateSerial();
+            $serial = self::generateSerial($deviceType);
         }
         if (!preg_match(self::SERIAL_RE, $serial)) {
             Response::error('invalid_serial', 'serial must match ^[A-Z0-9][A-Z0-9\\-]{5,31}$', 400);
@@ -105,18 +147,6 @@ final class AdminDeviceController
         $hw = isset($body['hw_revision']) ? trim((string) $body['hw_revision']) : null;
         if ($hw === '') {
             $hw = null;
-        }
-
-        $deviceType = isset($body['device_type']) ? strtolower(trim((string) $body['device_type'])) : 'lynx_led';
-        if ($deviceType === '') {
-            $deviceType = 'lynx_led';
-        }
-        if (!in_array($deviceType, SchemaPatch::knownDeviceTypes(), true)) {
-            Response::error(
-                'invalid_device_type',
-                'device_type must be one of: ' . implode(', ', SchemaPatch::knownDeviceTypes()),
-                400
-            );
         }
 
         $displayName = null;
@@ -467,19 +497,12 @@ final class AdminDeviceController
 
         $body = Request::jsonBody();
         $op = isset($body['op']) ? (string) $body['op'] : '';
-        $deviceType = strtolower(trim((string) ($device['device_type'] ?? 'lynx_led')));
-        $allowed = [
-            'set_levels', 'recall_preset', 'set_master', 'set_power',
-            'set_fade', 'set_colour_cycle', 'ota_nudge', 'ping',
-        ];
-        // PoolMan MVP control surface (device_type-aware; LED ops stay available).
-        if ($deviceType === 'lynx_poolman') {
-            $allowed = array_merge($allowed, [
-                'set_pump', 'set_solar', 'set_light', 'set_name', 'set_location',
-            ]);
-        }
+        $deviceType = DeviceTypes::normalizeOrDefault(
+            isset($device['device_type']) ? (string) $device['device_type'] : null
+        );
+        $allowed = DeviceTypes::allowedOps($deviceType);
         if (!in_array($op, $allowed, true)) {
-            Response::error('invalid_op', 'Unknown or missing op', 400);
+            Response::error('invalid_op', 'Unknown or missing op for device_type ' . $deviceType, 400);
         }
 
         $payload = $body['payload'] ?? [];
@@ -619,7 +642,7 @@ final class AdminDeviceController
         return strtolower($id);
     }
 
-    private static function generateSerial(): string
+    private static function generateSerial(string $deviceType = DeviceTypes::DEFAULT): string
     {
         // Crockford base32 alphabet (no I,L,O,U).
         $alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -628,7 +651,7 @@ final class AdminDeviceController
         for ($i = 0; $i < 8; $i++) {
             $out .= $alphabet[ord($bytes[$i]) % 32];
         }
-        return 'LYNX-' . $out;
+        return DeviceTypes::serialPrefix($deviceType) . $out;
     }
 
     private static function nowMs(): int
