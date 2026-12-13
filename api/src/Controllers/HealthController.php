@@ -24,7 +24,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.19.2-usb-flash-keep',
+            'version' => '0.20.0-provisioning-qr',
             'app_base' => Config::get('app_base'),
             'db' => [
                 'name_set' => $dbName !== '',
@@ -41,6 +41,7 @@ final class HealthController
                 'cmd' => 'GET /api/device/cmd',
                 'cmd_ack' => 'POST /api/device/cmd/ack',
                 'lwt' => 'POST /api/device/lwt',
+                'connection_status' => 'POST /api/device/connection-status',
             ],
             'owner_api' => [
                 'home' => 'GET|PUT /api/home',
@@ -57,6 +58,7 @@ final class HealthController
                 'rename' => 'PATCH /api/devices/{id}',
                 'commands' => 'POST /api/devices/{id}/commands',
                 'claim' => 'POST /api/devices/claim',
+                'release' => 'POST /api/devices/{id}/release',
                 'share_create' => 'POST /api/devices/{id}/shares',
                 'share_accept' => 'POST /api/devices/{id}/shares/accept',
                 'share_list' => 'GET /api/devices/{id}/shares',
@@ -65,6 +67,7 @@ final class HealthController
             'admin_api' => [
                 'inventory' => 'GET /api/admin/devices',
                 'register' => 'POST /api/admin/devices/register',
+                'unregister' => 'POST|DELETE /api/admin/devices/{id}',
                 'reissue_claim' => 'POST /api/admin/devices/{id}/reissue-claim',
                 'ota_targets' => 'GET|POST /api/admin/ota/targets',
                 'ota_nudge' => 'POST /api/admin/ota/targets/{id}/nudge',

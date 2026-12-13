@@ -72,6 +72,9 @@ export type InventoryDevice = {
   device_type?: string | null
   display_name?: string | null
   status: string
+  connection_status?: string | null
+  connection_status_label?: string | null
+  connection_status_updated_at?: number | null
   owner_user_id?: string | null
   owner_email?: string | null
   owner_display_name?: string | null
@@ -81,6 +84,19 @@ export type InventoryDevice = {
   created_at?: number
   hw_revision?: string | null
   notes?: string | null
+}
+
+export type ClaimQr = {
+  secret: string
+  expires_at: string
+  /** Opaque lynxdevices:claim:… payload for QR encoding (not a web URL). */
+  qr_payload: string
+  qr?: {
+    v: number
+    kind: string
+    device_id: string
+    claim_secret: string
+  }
 }
 
 export type OtaTarget = {
@@ -819,13 +835,15 @@ export async function registerDevice(input: {
   device_type?: string
   hw_revision?: string
   notes?: string
+  display_name?: string
 }): Promise<{
   device_id?: string
   serial?: string
   status?: string
   device_type?: string
   display_name?: string
-  claim?: { secret: string; expires_at: string; qr_url: string }
+  connection_status?: string
+  claim?: ClaimQr
   provisioning_blob?: Record<string, string>
   error?: string
   message?: string
@@ -837,16 +855,32 @@ export async function registerDevice(input: {
   return parseJson(res)
 }
 
-/** Rotate claim secret for a pre_provisioned device; returns fresh qr_url once. */
+/** Rotate claim secret for a pre_provisioned device; returns fresh qr_payload once. */
 export async function reissueClaim(deviceId: string): Promise<{
   device_id?: string
   serial?: string
   status?: string
-  claim?: { secret: string; expires_at: string; qr_url: string }
+  claim?: ClaimQr
   error?: string
   message?: string
 }> {
   const res = await apiFetch(`/admin/devices/${encodeURIComponent(deviceId)}/reissue-claim`, {
+    method: 'POST',
+    body: '{}',
+  })
+  return parseJson(res)
+}
+
+/** Remove device registration from Ace Host (frees serial). */
+export async function unregisterDevice(deviceId: string): Promise<{
+  ok?: boolean
+  unregistered?: boolean
+  device_id?: string
+  serial?: string
+  error?: string
+  message?: string
+}> {
+  const res = await apiFetch(`/admin/devices/${encodeURIComponent(deviceId)}/unregister`, {
     method: 'POST',
     body: '{}',
   })

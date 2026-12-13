@@ -9,6 +9,7 @@ use Lynx\Auth\DeviceAuth;
 use Lynx\Config;
 use Lynx\Database;
 use Lynx\DeviceAccess;
+use Lynx\Provisioning;
 use Lynx\Request;
 use Lynx\Response;
 use Lynx\SchemaPatch;
@@ -17,7 +18,7 @@ use PDO;
 
 /**
  * Claim QR bind + share invite create/accept (session auth).
- * Contract: docs/device-identity-contract.md §§3–4.
+ * Opaque Lynx Devices QR + legacy URL/JSON — see docs/provisioning-qr-spec.md.
  */
 final class ClaimShareController
 {
@@ -30,30 +31,41 @@ final class ClaimShareController
         self::ensureDb();
         SchemaPatch::ensureDeviceDisplayName();
         SchemaPatch::ensureDeviceType();
+        SchemaPatch::ensureConnectionStatus();
         $auth = AuthService::requireUser(null, false);
         $body = Request::jsonBody();
 
-        $deviceId = self::pickString($body, ['device_id', 'd']);
-        $secret = self::pickString($body, ['claim_secret', 'c', 'secret']);
-        $version = isset($body['v']) ? (int) $body['v'] : 1;
+        $rawPayload = self::pickString($body, ['qr_payload', 'payload', 'raw']);
+        $parsed = Provisioning::parseClaimInput($rawPayload, $body);
+        if ($parsed === null) {
+            Response::error(
+                'invalid_body',
+                'Provide qr_payload (opaque lynxdevices:claim:…) or device_id + claim_secret',
+                400
+            );
+        }
+
+        $deviceId = $parsed['device_id'];
+        $secret = $parsed['claim_secret'];
+        $version = $parsed['v'];
         if (isset($body['kind']) && (string) $body['kind'] !== 'claim' && $body['kind'] !== '') {
             Response::error('invalid_body', 'kind must be claim when present', 400);
         }
         if ($version !== 1) {
             Response::error('invalid_body', 'v must be 1', 400);
         }
-        if ($deviceId === null || $secret === null || $secret === '') {
+        if ($secret === '') {
             Response::error('invalid_body', 'device_id and claim_secret are required', 400);
         }
-        $deviceId = strtolower($deviceId);
         if (!DeviceAuth::isUuid($deviceId)) {
             Response::error('invalid_device_id', 'device_id must be a UUID', 400);
         }
 
         $rotate = !empty($body['rotate']) || Request::queryInt('rotate', 0) === 1;
         $pdo = Database::pdo();
-        $stmt = $pdo->prepare(
-            'SELECT id, serial, device_type, status, owner_user_id, device_token_hash,
+            $stmt = $pdo->prepare(
+            'SELECT id, serial, device_type, display_name, status, connection_status,
+                    owner_user_id, device_token_hash,
                     claim_secret_hash, claim_expires_at, claim_used_at
              FROM devices WHERE id = :id LIMIT 1 FOR UPDATE'
         );
@@ -82,6 +94,8 @@ final class ClaimShareController
                         $deviceId,
                         (string) $row['serial'],
                         (string) ($row['device_type'] ?? 'lynx_led'),
+                        $row['display_name'] !== null ? (string) $row['display_name'] : null,
+                        (string) ($row['connection_status'] ?? 'not_connected'),
                         $status,
                         $callerId,
                         null
@@ -107,6 +121,8 @@ final class ClaimShareController
                     $deviceId,
                     (string) $row['serial'],
                     (string) ($row['device_type'] ?? 'lynx_led'),
+                    $row['display_name'] !== null ? (string) $row['display_name'] : null,
+                    (string) ($row['connection_status'] ?? 'not_connected'),
                     $status,
                     $callerId,
                     $token
@@ -173,10 +189,108 @@ final class ClaimShareController
             $deviceId,
             (string) $row['serial'],
             (string) ($row['device_type'] ?? 'lynx_led'),
+            $row['display_name'] !== null ? (string) $row['display_name'] : null,
+            (string) ($row['connection_status'] ?? 'not_connected'),
             'claimed',
             $callerId,
             $token
         ));
+    }
+
+    /**
+     * POST /api/devices/{device_id}/release
+     * Owner (or admin) clears ownership → pre_provisioned with a fresh claim QR.
+     * Used by iOS "Remove Device" and admin reset-without-delete.
+     */
+    public static function release(): void
+    {
+        self::ensureDb();
+        SchemaPatch::ensureDeviceDisplayName();
+        SchemaPatch::ensureDeviceType();
+        SchemaPatch::ensureHomeLocations();
+        SchemaPatch::ensureConnectionStatus();
+        $deviceId = self::routeDeviceId();
+        $ctx = DeviceAccess::requireOwnerOrAdmin($deviceId);
+        $device = $ctx['device'];
+
+        $status = (string) $device['status'];
+        if (in_array($status, ['pre_provisioned', 'retired'], true)) {
+            Response::error('conflict', 'Device is already ' . $status, 409);
+        }
+
+        $now = self::nowMs();
+        $claimSecret = DeviceAuth::mintToken();
+        $claimExpires = $now + self::CLAIM_TTL_MS;
+        $qrPayload = Provisioning::claimQrPayload($deviceId, $claimSecret);
+        $qrObject = Provisioning::claimQrObject($deviceId, $claimSecret);
+        $pdo = Database::pdo();
+
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare(
+                'UPDATE device_shares SET revoked_at = :now
+                 WHERE device_id = :device_id AND revoked_at IS NULL'
+            )->execute([':now' => $now, ':device_id' => $deviceId]);
+
+            $pdo->prepare(
+                'UPDATE share_invites SET revoked_at = :now
+                 WHERE device_id = :device_id AND revoked_at IS NULL'
+            )->execute([':now' => $now, ':device_id' => $deviceId]);
+
+            $upd = $pdo->prepare(
+                'UPDATE devices
+                 SET owner_user_id = NULL,
+                     device_token_hash = NULL,
+                     claim_secret_hash = :claim_secret_hash,
+                     claim_expires_at = :claim_expires_at,
+                     claim_used_at = NULL,
+                     claimed_at = NULL,
+                     location_id = NULL,
+                     status = :status,
+                     connection_status = :connection_status,
+                     connection_status_updated_at = :connection_status_updated_at,
+                     updated_at = :updated_at
+                 WHERE id = :id'
+            );
+            $upd->execute([
+                ':claim_secret_hash' => DeviceAuth::hashToken($claimSecret),
+                ':claim_expires_at' => $claimExpires,
+                ':status' => 'pre_provisioned',
+                ':connection_status' => 'not_connected',
+                ':connection_status_updated_at' => $now,
+                ':updated_at' => $now,
+                ':id' => $deviceId,
+            ]);
+
+            Activity::log('device.released', $ctx['auth']['user']['id'], $deviceId, [
+                'serial' => $device['serial'],
+                'previous_status' => $status,
+            ]);
+
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        Response::json([
+            'ok' => true,
+            'device_id' => $deviceId,
+            'serial' => $device['serial'],
+            'device_type' => $device['device_type'] ?? 'lynx_led',
+            'display_name' => $device['display_name'] ?? null,
+            'status' => 'pre_provisioned',
+            'connection_status' => 'not_connected',
+            'connection_status_label' => Provisioning::connectionStatusLabel('not_connected'),
+            'claim' => [
+                'secret' => $claimSecret,
+                'expires_at' => gmdate('c', (int) floor($claimExpires / 1000)),
+                'qr_payload' => $qrPayload,
+                'qr' => $qrObject,
+            ],
+        ]);
     }
 
     /** POST /api/devices/{device_id}/shares — owner creates invite */
@@ -528,6 +642,8 @@ final class ClaimShareController
         string $deviceId,
         string $serial,
         string $deviceType,
+        ?string $displayName,
+        string $connectionStatus,
         string $status,
         string $ownerUserId,
         ?string $deviceToken
@@ -537,7 +653,10 @@ final class ClaimShareController
             'device_id' => $deviceId,
             'serial' => $serial,
             'device_type' => $deviceType,
+            'display_name' => $displayName,
             'status' => $status,
+            'connection_status' => $connectionStatus,
+            'connection_status_label' => Provisioning::connectionStatusLabel($connectionStatus),
             'owner_user_id' => $ownerUserId,
             'provisioning' => [
                 // Bluetooth LE handoff (ESP32+). SoftAP is legacy; ESP8266 BLE shortfall ignored — fleet → ESP32.

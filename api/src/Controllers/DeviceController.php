@@ -7,8 +7,10 @@ use Lynx\Activity;
 use Lynx\Auth\DeviceAuth;
 use Lynx\Config;
 use Lynx\Database;
+use Lynx\Provisioning;
 use Lynx\Request;
 use Lynx\Response;
+use Lynx\SchemaPatch;
 use PDO;
 
 /**
@@ -27,6 +29,7 @@ final class DeviceController
     public static function state(): void
     {
         self::ensureDb();
+        SchemaPatch::ensureConnectionStatus();
         $device = DeviceAuth::requireDevice();
         $body = Request::jsonBody();
 
@@ -89,6 +92,21 @@ final class DeviceController
             $newStatus = 'offline';
         }
 
+        $connectionStatus = null;
+        if (array_key_exists('connection_status', $body)) {
+            $connectionStatus = Provisioning::normalizeConnectionStatus($body['connection_status']);
+            if ($connectionStatus === null) {
+                Response::error(
+                    'invalid_body',
+                    'connection_status must be one of: ' . implode(', ', Provisioning::CONNECTION_STATUSES),
+                    400
+                );
+            }
+        } elseif ($online) {
+            // Successful state POST implies device reached Ace Host.
+            $connectionStatus = 'connected_server';
+        }
+
         $pdo->beginTransaction();
         try {
             $channelsJson = json_encode($channels, JSON_UNESCAPED_SLASHES);
@@ -124,21 +142,43 @@ final class DeviceController
                 ':updated_at' => $now,
             ]);
 
-            $upd = $pdo->prepare(
-                'UPDATE devices
-                 SET last_seen_at = :last_seen_at,
-                     updated_at = :updated_at,
-                     status = :status,
-                     firmware_version = COALESCE(:firmware_version, firmware_version)
-                 WHERE id = :id'
-            );
-            $upd->execute([
-                ':last_seen_at' => $now,
-                ':updated_at' => $now,
-                ':status' => $newStatus,
-                ':firmware_version' => $firmware,
-                ':id' => $device['id'],
-            ]);
+            if ($connectionStatus !== null) {
+                $upd = $pdo->prepare(
+                    'UPDATE devices
+                     SET last_seen_at = :last_seen_at,
+                         updated_at = :updated_at,
+                         status = :status,
+                         connection_status = :connection_status,
+                         connection_status_updated_at = :connection_status_updated_at,
+                         firmware_version = COALESCE(:firmware_version, firmware_version)
+                     WHERE id = :id'
+                );
+                $upd->execute([
+                    ':last_seen_at' => $now,
+                    ':updated_at' => $now,
+                    ':status' => $newStatus,
+                    ':connection_status' => $connectionStatus,
+                    ':connection_status_updated_at' => $now,
+                    ':firmware_version' => $firmware,
+                    ':id' => $device['id'],
+                ]);
+            } else {
+                $upd = $pdo->prepare(
+                    'UPDATE devices
+                     SET last_seen_at = :last_seen_at,
+                         updated_at = :updated_at,
+                         status = :status,
+                         firmware_version = COALESCE(:firmware_version, firmware_version)
+                     WHERE id = :id'
+                );
+                $upd->execute([
+                    ':last_seen_at' => $now,
+                    ':updated_at' => $now,
+                    ':status' => $newStatus,
+                    ':firmware_version' => $firmware,
+                    ':id' => $device['id'],
+                ]);
+            }
 
             $pdo->commit();
         } catch (\Throwable $e) {
@@ -160,7 +200,67 @@ final class DeviceController
             ]);
         }
 
-        Response::json(['ok' => true, 'server_ts' => $now]);
+        $resp = ['ok' => true, 'server_ts' => $now];
+        if ($connectionStatus !== null) {
+            $resp['connection_status'] = $connectionStatus;
+            $resp['connection_status_label'] = Provisioning::connectionStatusLabel($connectionStatus);
+        }
+        Response::json($resp);
+    }
+
+    /**
+     * POST /api/device/connection-status
+     * Lightweight Wi-Fi / SoftAP / server progress report (device Bearer auth).
+     */
+    public static function connectionStatus(): void
+    {
+        self::ensureDb();
+        SchemaPatch::ensureConnectionStatus();
+        $device = DeviceAuth::requireDevice();
+        $body = Request::jsonBody();
+
+        self::assertBodyDeviceId($body, (string) $device['id']);
+        self::assertVersion($body);
+
+        $raw = $body['connection_status'] ?? $body['status'] ?? null;
+        $connectionStatus = Provisioning::normalizeConnectionStatus($raw);
+        if ($connectionStatus === null) {
+            Response::error(
+                'invalid_body',
+                'connection_status must be one of: ' . implode(', ', Provisioning::CONNECTION_STATUSES),
+                400
+            );
+        }
+
+        $now = self::nowMs();
+        $pdo = Database::pdo();
+        $upd = $pdo->prepare(
+            'UPDATE devices
+             SET connection_status = :connection_status,
+                 connection_status_updated_at = :connection_status_updated_at,
+                 last_seen_at = :last_seen_at,
+                 updated_at = :updated_at
+             WHERE id = :id'
+        );
+        $upd->execute([
+            ':connection_status' => $connectionStatus,
+            ':connection_status_updated_at' => $now,
+            ':last_seen_at' => $now,
+            ':updated_at' => $now,
+            ':id' => $device['id'],
+        ]);
+
+        Activity::log('device.connection_status', null, (string) $device['id'], [
+            'connection_status' => $connectionStatus,
+        ]);
+
+        Response::json([
+            'ok' => true,
+            'device_id' => $device['id'],
+            'connection_status' => $connectionStatus,
+            'connection_status_label' => Provisioning::connectionStatusLabel($connectionStatus),
+            'server_ts' => $now,
+        ]);
     }
 
     public static function cmd(): void
@@ -276,6 +376,7 @@ final class DeviceController
     public static function lwt(): void
     {
         self::ensureDb();
+        SchemaPatch::ensureConnectionStatus();
         $device = DeviceAuth::requireDevice();
         $body = Request::jsonBody();
 
@@ -297,11 +398,17 @@ final class DeviceController
         $pdo = Database::pdo();
         $upd = $pdo->prepare(
             'UPDATE devices
-             SET status = :status, last_seen_at = :last_seen_at, updated_at = :updated_at
+             SET status = :status,
+                 connection_status = :connection_status,
+                 connection_status_updated_at = :connection_status_updated_at,
+                 last_seen_at = :last_seen_at,
+                 updated_at = :updated_at
              WHERE id = :id'
         );
         $upd->execute([
             ':status' => $newStatus,
+            ':connection_status' => 'not_connected',
+            ':connection_status_updated_at' => $now,
             ':last_seen_at' => $now,
             ':updated_at' => $now,
             ':id' => $device['id'],
