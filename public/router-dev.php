@@ -10,10 +10,13 @@ $parts = parse_url($raw);
 $uri = urldecode($parts['path'] ?? '/');
 $query = isset($parts['query']) ? '?' . $parts['query'] : '';
 
-// Strip /lynx_led prefix so local URLs match production paths.
-if ($uri === '/lynx_led' || str_starts_with($uri, '/lynx_led/')) {
-    $uri = substr($uri, strlen('/lynx_led')) ?: '/';
-    $_SERVER['REQUEST_URI'] = $uri . $query;
+// Strip public path prefix so local URLs match production paths.
+foreach (['/lynxdevices', '/lynx_led'] as $prefix) {
+    if ($uri === $prefix || str_starts_with($uri, $prefix . '/')) {
+        $uri = substr($uri, strlen($prefix)) ?: '/';
+        $_SERVER['REQUEST_URI'] = $uri . $query;
+        break;
+    }
 }
 
 if (str_starts_with($uri, '/api')) {

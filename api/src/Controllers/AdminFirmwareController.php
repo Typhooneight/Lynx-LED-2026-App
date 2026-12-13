@@ -330,7 +330,7 @@ final class AdminFirmwareController
                 'name' => $name,
                 'offset' => (string) $part['offset'],
                 'size' => $assets[$name]['size'],
-                'proxy_url' => '/lynx_led/api/admin/firmware/releases/'
+                'proxy_url' => '/lynxdevices/api/admin/firmware/releases/'
                     . rawurlencode($tag)
                     . '/asset?device_type='
                     . rawurlencode($deviceType)
@@ -541,9 +541,9 @@ final class AdminFirmwareController
                 'manifest' => $manifest,
                 'usb_flash' => ($hasFlashParts || $hasBootloader) ? 'multipart' : 'single',
                 'has_flash_parts' => $hasFlashParts || $hasBootloader,
-                'proxy_bin_url' => '/lynx_led/api/admin/firmware/releases/'
+                'proxy_bin_url' => '/lynxdevices/api/admin/firmware/releases/'
                     . rawurlencode($tag) . '/bin?device_type=' . rawurlencode($deviceType),
-                'proxy_flash_parts_url' => '/lynx_led/api/admin/firmware/releases/'
+                'proxy_flash_parts_url' => '/lynxdevices/api/admin/firmware/releases/'
                     . rawurlencode($tag) . '/flash-parts?device_type=' . rawurlencode($deviceType),
             ];
         }

@@ -2,7 +2,7 @@
 
 Flash Lynx Devices firmware from the Ace Host admin SPA using the browser **Web Serial API** and Espressif’s **`esptool-js`** package. This runs on the **operator workstation**, not on the Ace Host server.
 
-**UI:** `/lynx_led/admin/flash` (Administrator / Operator)
+**UI:** `/lynxdevices/admin/flash` (Administrator / Operator)
 
 Firmware sources are mapped **per `device_type`**:
 
@@ -106,12 +106,12 @@ The flash page lists **authorized** Web Serial ports (USB-UART bridges the brows
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/lynx_led/api/admin/firmware/releases` | List searched repos + releases (`?device_type=` selects flat compat fields) |
-| GET | `/lynx_led/api/admin/firmware/releases/{tag}/bin?device_type=` | Proxy-stream the **app** Release `.bin` (skips `.factory.`) |
-| GET | `/lynx_led/api/admin/firmware/releases/{tag}/flash-parts?device_type=` | ESP32 multi-part map + proxy URLs |
-| GET | `/lynx_led/api/admin/firmware/releases/{tag}/asset?device_type=&name=` | Proxy a named Release asset |
-| POST | `/lynx_led/api/admin/firmware/repositories` | Add a repo |
-| DELETE | `/lynx_led/api/admin/firmware/repositories/{device_type}` | Remove a repo |
-| POST | `/lynx_led/api/admin/firmware/repositories/reset` | Restore built-in LED + PoolMan entries |
+| GET | `/lynxdevices/api/admin/firmware/releases` | List searched repos + releases (`?device_type=` selects flat compat fields) |
+| GET | `/lynxdevices/api/admin/firmware/releases/{tag}/bin?device_type=` | Proxy-stream the **app** Release `.bin` (skips `.factory.`) |
+| GET | `/lynxdevices/api/admin/firmware/releases/{tag}/flash-parts?device_type=` | ESP32 multi-part map + proxy URLs |
+| GET | `/lynxdevices/api/admin/firmware/releases/{tag}/asset?device_type=&name=` | Proxy a named Release asset |
+| POST | `/lynxdevices/api/admin/firmware/repositories` | Add a repo |
+| DELETE | `/lynxdevices/api/admin/firmware/repositories/{device_type}` | Remove a repo |
+| POST | `/lynxdevices/api/admin/firmware/repositories/reset` | Restore built-in LED + PoolMan entries |
 
 The editable list is stored in MySQL `app_settings` key `firmware.repositories`. Until first add/remove/reset, Ace Host uses built-in defaults (plus `config.local.php` overrides).

@@ -2,8 +2,8 @@
   "name": "Lynx Devices Admin",
   "short_name": "Lynx Admin",
   "description": "Platform administration for Lynx Devices",
-  "start_url": "/lynx_led/",
-  "scope": "/lynx_led/",
+  "start_url": "/lynxdevices/",
+  "scope": "/lynxdevices/",
   "display": "standalone",
   "orientation": "any",
   "theme_color": "#0e1a14",
@@ -11,19 +11,19 @@
   "lang": "en",
   "icons": [
     {
-      "src": "/lynx_led/icon-192.png",
+      "src": "/lynxdevices/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/lynx_led/icon-512.png",
+      "src": "/lynxdevices/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/lynx_led/icon-512-maskable.png",
+      "src": "/lynxdevices/icon-512-maskable.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

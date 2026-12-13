@@ -1,14 +1,14 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-// Deployed under https://www.typhooneight.com/lynx_led
+// Deployed under https://www.typhooneight.com/lynxdevices
 // Build writes into ../public without wiping api/ or .htaccess
 export default defineConfig({
   plugins: [react()],
-  base: '/lynx_led/',
+  base: '/lynxdevices/',
   server: {
     proxy: {
-      '/lynx_led/api': {
+      '/lynxdevices/api': {
         target: 'http://127.0.0.1:8080',
         changeOrigin: true,
       },

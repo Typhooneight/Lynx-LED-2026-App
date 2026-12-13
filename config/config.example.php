@@ -1,6 +1,6 @@
 <?php
 /**
- * Lynx LED 2026 — Ace Host configuration example.
+ * Lynx Devices 2026 — Ace Host configuration example.
  *
  * Copy to config.local.php (gitignored) on the server, or set env vars:
  *   LYNX_DB_HOST, LYNX_DB_PORT, LYNX_DB_NAME, LYNX_DB_USER, LYNX_DB_PASS, LYNX_APP_BASE
@@ -12,13 +12,14 @@
 declare(strict_types=1);
 
 return [
-    'app_name' => 'Lynx LED',
-    'app_base' => getenv('LYNX_APP_BASE') ?: 'https://www.typhooneight.com/lynx_led',
+    'app_name' => 'Lynx Devices',
+    'app_base' => getenv('LYNX_APP_BASE') ?: 'https://www.typhooneight.com/lynxdevices',
     'env' => getenv('LYNX_ENV') ?: 'production',
 
     'db' => [
         'host' => getenv('LYNX_DB_HOST') ?: 'localhost',
         'port' => (int) (getenv('LYNX_DB_PORT') ?: 3306),
+        // MySQL schema names may still use lynx_led — that is unrelated to the public URL path.
         'name' => getenv('LYNX_DB_NAME') ?: 'lynx_led',
         'user' => getenv('LYNX_DB_USER') ?: 'lynx_led_user',
         // Leave empty in example; set via env or config.local.php only.
@@ -30,7 +31,7 @@ return [
     'session' => [
         'ttl_days' => 30,
         'cookie_name' => 'lynx_session',
-        'cookie_path' => '/lynx_led',
+        'cookie_path' => '/lynxdevices',
     ],
 
     // Bootstrap administrator — PDF default credentials, seed only.

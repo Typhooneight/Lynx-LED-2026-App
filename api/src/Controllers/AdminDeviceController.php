@@ -228,7 +228,7 @@ final class AdminDeviceController
             'display_name' => $displayName,
         ]);
 
-        $appBase = rtrim((string) Config::get('app_base', 'https://www.typhooneight.com/lynx_led'), '/');
+        $appBase = rtrim((string) Config::get('app_base', 'https://www.typhooneight.com/lynxdevices'), '/');
 
         Response::json([
             'device_id' => $deviceId,
@@ -458,7 +458,7 @@ final class AdminDeviceController
             'previous_status' => $status,
         ]);
 
-        $appBase = rtrim((string) Config::get('app_base', 'https://www.typhooneight.com/lynx_led'), '/');
+        $appBase = rtrim((string) Config::get('app_base', 'https://www.typhooneight.com/lynxdevices'), '/');
         Response::json([
             'device_id' => $deviceId,
             'serial' => $row['serial'],

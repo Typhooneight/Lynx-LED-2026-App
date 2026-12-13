@@ -1,0 +1,11 @@
+# Legacy path redirect — place this directory at public_html/lynx_led
+# (replace the old app symlink) so bookmarks, SoftAP handoff pages, and
+# firmware that still call /lynx_led/* land on /lynxdevices/*.
+#
+# 308 preserves method + body (needed for device API POST/PUT during cutover).
+# Remove this stub only after firmware + OAuth clients no longer use /lynx_led.
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^(.*)$ /lynxdevices/$1 [R=308,L,QSA]
+</IfModule>

@@ -25,7 +25,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.21.0-multi-device',
+            'version' => '0.22.0-lynxdevices-path',
             'app_base' => Config::get('app_base'),
             'device_types' => DeviceTypes::catalog(),
             'db' => [

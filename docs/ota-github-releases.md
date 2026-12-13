@@ -70,10 +70,10 @@ sha256sum lynx-led-esp8266-v1.2.3.bin
 
 | Method | Path | Notes |
 |--------|------|-------|
-| GET | `/lynx_led/api/admin/ota/targets` | Active fleet + device pins (`?include_inactive=1` for history) |
-| POST | `/lynx_led/api/admin/ota/targets` | Set target; body below |
-| POST | `/lynx_led/api/admin/ota/targets/{id}/nudge` | Re-enqueue `ota_nudge` |
-| POST | `/lynx_led/api/admin/ota/targets/{id}/deactivate` | Clear active pin / fleet |
+| GET | `/lynxdevices/api/admin/ota/targets` | Active fleet + device pins (`?include_inactive=1` for history) |
+| POST | `/lynxdevices/api/admin/ota/targets` | Set target; body below |
+| POST | `/lynxdevices/api/admin/ota/targets/{id}/nudge` | Re-enqueue `ota_nudge` |
+| POST | `/lynxdevices/api/admin/ota/targets/{id}/deactivate` | Clear active pin / fleet |
 
 `POST` body:
 

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { isStaff } from '../auth/api'
 import { HOMEOWNER_WEB_CONTROL } from '../config/features'
+import { API_ROOT, PUBLIC_BASE } from '../config/paths'
 
 type Health = {
   ok?: boolean
@@ -18,7 +19,7 @@ export default function Home() {
 
   useEffect(() => {
     let cancelled = false
-    fetch('/lynx_led/api/health')
+    fetch(`${API_ROOT}/health`)
       .then(async (res) => {
         const body = (await res.json().catch(() => ({}))) as Health
         if (!cancelled) setHealth(body)
@@ -37,7 +38,7 @@ export default function Home() {
     <section className="page">
       <h1>Lynx Devices</h1>
       <p className="lede">
-        Platform administration under <code>/lynx_led</code> — inventory, USB flash, OTA,
+        Platform administration under <code>{PUBLIC_BASE}</code> — inventory, USB flash, OTA,
         users, and provisioning tools. Homeowner live control is in the Lynx Devices
         iPhone app.
       </p>

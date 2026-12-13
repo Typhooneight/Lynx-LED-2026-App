@@ -2,9 +2,10 @@
 declare(strict_types=1);
 
 /**
- * Front controller for /lynx_led/api/*
- * Deploy: copy repo public/ + api/ + config/ under public_html/lynx_led/
- * (or set document root / rewrite so this file serves /lynx_led/api/).
+ * Front controller for /lynxdevices/api/*
+ * Deploy: copy repo public/ + api/ + config/ under public_html/lynxdevices/
+ * (or set document root / rewrite so this file serves /lynxdevices/api/).
+ * Legacy /lynx_led → /lynxdevices: see deploy/lynx_led-redirect/.
  */
 
 require dirname(__DIR__, 2) . '/api/bootstrap.php';
