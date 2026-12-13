@@ -57,11 +57,8 @@ export default function ShareAccept() {
           You can control <code>{done.serial}</code> ({done.access}).
         </p>
         <div className="control-actions">
-          <Link className="btn-primary link-btn" to="/levels">
-            Open Levels
-          </Link>
-          <Link className="btn-secondary link-btn" to="/presets">
-            Presets
+          <Link className="btn-primary link-btn" to="/">
+            Portal home
           </Link>
         </div>
       </section>

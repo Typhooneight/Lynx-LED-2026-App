@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
-import { fetchOAuthStatus, type OAuthProviders } from '../auth/api'
+import { fetchOAuthStatus, isStaff, type OAuthProviders } from '../auth/api'
+import { HOMEOWNER_WEB_CONTROL } from '../config/features'
 
 export default function Login() {
   const { user, loading, login } = useAuth()
@@ -35,11 +36,18 @@ export default function Login() {
     }
   }, [])
 
+  function postAuthPath(roleUser: typeof user, requestedFrom: string): string {
+    if (!HOMEOWNER_WEB_CONTROL && isStaff(roleUser) && (requestedFrom === '/' || !requestedFrom)) {
+      return '/admin'
+    }
+    return requestedFrom || '/'
+  }
+
   if (!loading && user) {
     if (user.must_change_password) {
       return <Navigate to="/change-password" replace />
     }
-    return <Navigate to={from} replace />
+    return <Navigate to={postAuthPath(user, from)} replace />
   }
 
   async function onSubmit(e: FormEvent) {
@@ -53,7 +61,7 @@ export default function Login() {
         setError(result.message ?? 'Login failed')
         return
       }
-      navigate(from, { replace: true })
+      navigate(postAuthPath(result.user ?? null, from), { replace: true })
     } finally {
       setBusy(false)
     }
@@ -67,7 +75,8 @@ export default function Login() {
     <section className="page auth-page">
       <h1>Sign in</h1>
       <p className="lede">
-        Use your email, or the bootstrap admin username <code>admin</code>
+        Staff sign-in for the Lynx Devices admin portal. Use your email, or the bootstrap
+        admin username <code>admin</code>
         {googleOn || appleOn ? ', or continue with Google or Apple.' : '.'}
       </p>
 

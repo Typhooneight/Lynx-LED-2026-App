@@ -8,8 +8,9 @@ export default function AdminShell() {
     <section className="page">
       <h1>Admin</h1>
       <p className="lede">
-        Signed in as <code>{user?.email}</code> ({user?.role}). Staff hub for inventory,
-        USB flash, OTA targets, and upcoming user/activity screens.
+        Signed in as <code>{user?.email}</code> ({user?.role}). Lynx Devices staff hub for
+        inventory, USB flash, OTA targets, and upcoming user/activity screens. Homeowner
+        control stays in the iPhone app.
       </p>
       <div className="stub-panel">
         <div className="admin-links">

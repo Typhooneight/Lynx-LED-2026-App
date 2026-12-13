@@ -182,14 +182,14 @@ export default function SoftApProvision({
         <p className="lede">
           {phase === 'skipped'
             ? 'SoftAP handoff skipped. If the device is already on your network with a valid token, it should appear online shortly.'
-            : 'Credentials and device token were handed to the SoftAP. Rejoin your home Wi‑Fi, then open Levels. The token is no longer kept in this page.'}
+            : 'Credentials and device token were handed to the SoftAP. Rejoin the site Wi‑Fi; the device should check in soon. The token is no longer kept in this page.'}
         </p>
         <div className="control-actions">
-          <Link className="btn-primary link-btn" to="/levels">
-            Levels
+          <Link className="btn-primary link-btn" to="/admin/inventory">
+            Inventory
           </Link>
-          <Link className="btn-secondary link-btn" to="/settings">
-            Settings
+          <Link className="btn-secondary link-btn" to="/admin">
+            Admin hub
           </Link>
         </div>
       </div>

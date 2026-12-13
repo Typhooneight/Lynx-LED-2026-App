@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { isStaff } from '../auth/api'
+import { HOMEOWNER_WEB_CONTROL } from '../config/features'
 
 type Health = {
   ok?: boolean
@@ -11,6 +13,7 @@ type Health = {
 
 export default function Home() {
   const { user } = useAuth()
+  const staff = isStaff(user)
   const [health, setHealth] = useState<Health | null>(null)
 
   useEffect(() => {
@@ -32,29 +35,47 @@ export default function Home() {
 
   return (
     <section className="page">
-      <h1>Lynx LED</h1>
+      <h1>Lynx Devices</h1>
       <p className="lede">
-        Home LED control under <code>/lynx_led</code>. Sign in to open Levels, Presets, and
-        Settings. Device messaging is MQTT-style HTTPS (not a broker).
+        Platform administration under <code>/lynx_led</code> — inventory, USB flash, OTA,
+        users, and provisioning tools. Homeowner live control is in the Lynx Devices
+        iPhone app.
       </p>
       <div className="stub-panel">
-        {user ? (
+        {staff ? (
+          <>
+            <p>
+              Signed in as <code>{user?.email}</code> ({user?.role}).
+            </p>
+            <div className="admin-links">
+              <Link to="/admin">Admin hub</Link>
+              <Link to="/admin/inventory">Field inventory</Link>
+              <Link to="/admin/flash">USB flash</Link>
+              <Link to="/admin/ota">OTA targets</Link>
+              <Link to="/admin/users">Users &amp; roles</Link>
+            </div>
+          </>
+        ) : user ? (
           <>
             <p>
               Signed in as <code>{user.email}</code> ({user.role}).
             </p>
-            <div className="admin-links">
-              <Link to="/levels">Levels</Link>
-              <Link to="/presets">Presets</Link>
-              <Link to="/settings">Settings</Link>
-              {(user.role === 'administrator' || user.role === 'operator') && (
-                <Link to="/admin">Admin</Link>
-              )}
-            </div>
+            {HOMEOWNER_WEB_CONTROL ? (
+              <div className="admin-links">
+                <Link to="/levels">Levels</Link>
+                <Link to="/presets">Presets</Link>
+                <Link to="/settings">Settings</Link>
+              </div>
+            ) : (
+              <p>
+                This portal is for staff management. Use the Lynx Devices iPhone app for
+                device control.
+              </p>
+            )}
           </>
         ) : (
           <>
-            <p>Create an account or sign in to continue.</p>
+            <p>Sign in with a staff account to manage the platform.</p>
             <div className="admin-links">
               <Link to="/login">Sign in</Link>
               <Link to="/register">Create account</Link>
