@@ -35,7 +35,10 @@ export default function Register() {
   return (
     <section className="page auth-page">
       <h1>Create account</h1>
-      <p className="lede">Standard homeowner accounts. Admin is seeded separately.</p>
+      <p className="lede">
+        Platform accounts for this admin portal. Homeowner device control is in the Lynx
+        Devices iPhone app. Bootstrap admin is seeded separately.
+      </p>
       <form className="auth-form" onSubmit={onSubmit}>
         <label>
           Email

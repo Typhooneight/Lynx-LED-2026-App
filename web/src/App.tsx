@@ -1,8 +1,10 @@
 import { NavLink, Route, Routes } from 'react-router-dom'
 import './App.css'
 import { useAuth } from './auth/AuthContext'
-import InstallPrompt from './components/InstallPrompt'
+import { isStaff } from './auth/api'
+import HomeownerControlGate from './components/HomeownerControlGate'
 import RequireAuth from './components/RequireAuth'
+import { HOMEOWNER_WEB_CONTROL } from './config/features'
 import AdminFlash from './pages/AdminFlash'
 import AdminInventory from './pages/AdminInventory'
 import AdminOta from './pages/AdminOta'
@@ -21,20 +23,30 @@ import ShareAccept from './pages/ShareAccept'
 
 export default function App() {
   const { user, loading, logout } = useAuth()
+  const staff = isStaff(user)
 
   return (
     <div className="app-shell">
       <header className="topbar">
         <NavLink to="/" className="brand">
-          Lynx LED
+          Lynx Devices
         </NavLink>
         <nav className="nav" aria-label="Primary">
-          <NavLink to="/levels">Levels</NavLink>
-          <NavLink to="/presets">Presets</NavLink>
-          <NavLink to="/settings">Settings</NavLink>
-          {(user?.role === 'administrator' || user?.role === 'operator') && (
-            <NavLink to="/admin">Admin</NavLink>
-          )}
+          {HOMEOWNER_WEB_CONTROL ? (
+            <>
+              <NavLink to="/levels">Levels</NavLink>
+              <NavLink to="/presets">Presets</NavLink>
+              <NavLink to="/settings">Settings</NavLink>
+            </>
+          ) : null}
+          {staff ? (
+            <>
+              <NavLink to="/admin">Admin</NavLink>
+              <NavLink to="/admin/inventory">Inventory</NavLink>
+              <NavLink to="/admin/flash">Flash</NavLink>
+              <NavLink to="/admin/ota">OTA</NavLink>
+            </>
+          ) : null}
           {!loading && !user && <NavLink to="/login">Sign in</NavLink>}
           {!loading && user && (
             <button type="button" className="nav-btn" onClick={() => void logout()}>
@@ -43,8 +55,6 @@ export default function App() {
           )}
         </nav>
       </header>
-
-      <InstallPrompt />
 
       <main className="main">
         <Routes>
@@ -56,41 +66,51 @@ export default function App() {
           <Route
             path="/claim"
             element={
-              <RequireAuth>
-                <Claim />
-              </RequireAuth>
+              <HomeownerControlGate surface="Claim">
+                <RequireAuth>
+                  <Claim />
+                </RequireAuth>
+              </HomeownerControlGate>
             }
           />
           <Route
             path="/share"
             element={
-              <RequireAuth>
-                <ShareAccept />
-              </RequireAuth>
+              <HomeownerControlGate surface="Share">
+                <RequireAuth>
+                  <ShareAccept />
+                </RequireAuth>
+              </HomeownerControlGate>
             }
           />
           <Route
             path="/levels"
             element={
-              <RequireAuth>
-                <Levels />
-              </RequireAuth>
+              <HomeownerControlGate surface="Levels">
+                <RequireAuth>
+                  <Levels />
+                </RequireAuth>
+              </HomeownerControlGate>
             }
           />
           <Route
             path="/presets"
             element={
-              <RequireAuth>
-                <Presets />
-              </RequireAuth>
+              <HomeownerControlGate surface="Presets">
+                <RequireAuth>
+                  <Presets />
+                </RequireAuth>
+              </HomeownerControlGate>
             }
           />
           <Route
             path="/settings"
             element={
-              <RequireAuth>
-                <Settings />
-              </RequireAuth>
+              <HomeownerControlGate surface="Settings">
+                <RequireAuth>
+                  <Settings />
+                </RequireAuth>
+              </HomeownerControlGate>
             }
           />
           <Route

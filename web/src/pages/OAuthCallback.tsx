@@ -44,7 +44,7 @@ export default function OAuthCallback() {
   return (
     <section className="page auth-page">
       <h1>Finishing sign-in…</h1>
-      <p className="lede">One moment while we open your Lynx LED account.</p>
+      <p className="lede">One moment while we open your Lynx Devices account.</p>
     </section>
   )
 }

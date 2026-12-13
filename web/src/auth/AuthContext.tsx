@@ -14,12 +14,15 @@ type AuthState = {
   user: User | null
   loading: boolean
   refresh: () => Promise<void>
-  login: (loginOrEmail: string, password: string) => Promise<{ ok: boolean; message?: string }>
+  login: (
+    loginOrEmail: string,
+    password: string,
+  ) => Promise<{ ok: boolean; message?: string; user?: User | null }>
   register: (
     email: string,
     password: string,
     displayName?: string,
-  ) => Promise<{ ok: boolean; message?: string }>
+  ) => Promise<{ ok: boolean; message?: string; user?: User | null }>
   logout: () => Promise<void>
   setUser: (user: User | null) => void
 }
@@ -54,7 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const body = await api.login(loginOrEmail, password)
     if (body.user && body.token) {
       setUser(body.user)
-      return { ok: true }
+      return { ok: true, user: body.user }
     }
     return { ok: false, message: body.message ?? body.error ?? 'Login failed' }
   }, [])
@@ -64,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const body = await api.register(email, password, displayName)
       if (body.user && body.token) {
         setUser(body.user)
-        return { ok: true }
+        return { ok: true, user: body.user }
       }
       return { ok: false, message: body.message ?? body.error ?? 'Register failed' }
     },

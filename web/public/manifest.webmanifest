@@ -1,7 +1,7 @@
 {
-  "name": "Lynx LED",
-  "short_name": "Lynx LED",
-  "description": "Home lighting control for Lynx LED",
+  "name": "Lynx Devices Admin",
+  "short_name": "Lynx Admin",
+  "description": "Platform administration for Lynx Devices",
   "start_url": "/lynx_led/",
   "scope": "/lynx_led/",
   "display": "standalone",

@@ -1,7 +1,11 @@
-# Lynx LED 2026 — Ace Host App
+# Lynx Devices — Ace Host App (Lynx LED 2026)
 
-PHP API + MySQL 8 + React (Vite) SPA for **Ace Host shared cPanel** at  
-`https://www.typhooneight.com/lynx_led`.
+PHP API + MySQL 8 + React (Vite) **admin** SPA for **Ace Host shared cPanel** at  
+`https://www.typhooneight.com/lynx_led` (path rename to `/lynxdevices` is a separate task).
+
+Product umbrella: **Lynx Devices**. This web surface is platform administration
+(inventory, OTA, flash, users, provisioning). Homeowner device control is the native
+Swift iPhone app.
 
 Device messaging is **MQTT-style HTTPS** (poll / POST) — **not** an MQTT broker.  
 No Cloudflare Workers, no external VPS, no production credentials in this repo.
@@ -199,19 +203,17 @@ Admin UI: `/lynx_led/admin/flash` (`esptool-js` + Web Serial). Safari unsupporte
 
 ## SPA routes
 
+The web SPA under `/lynx_led` is **admin/management only**. Homeowner live control is the native Swift iPhone app ([Lynx-Devices-iOS](https://github.com/Typhooneight/Lynx-Devices-iOS)). Flip `HOMEOWNER_WEB_CONTROL` in `web/src/config/features.ts` to restore legacy web control routes.
+
 | Route | Purpose |
 |-------|---------|
-| `/lynx_led/` | Home |
+| `/lynx_led/` | Admin portal home + API health |
 | `/lynx_led/login` · `/oauth/callback` · `/register` · `/change-password` | Auth (OAuth buttons when configured) |
-| `/lynx_led/claim?d=&c=&v=1` | Claim QR deep link → Bluetooth Wi‑Fi handoff (SoftAP legacy) |
-| `/lynx_led/share?d=&i=&v=1` | Share invite accept |
-| `/lynx_led/levels` | Channel + master controls; save to preset; enqueue cmds |
-| `/lynx_led/presets` | OFF + 12 presets, fade, recall |
-| `/lynx_led/settings` | Channel names, fade, rename, share invites |
-| `/lynx_led/admin` · `/admin/inventory` · `/admin/flash` · `/admin/ota` | Staff hub, inventory, USB Web Serial flash, OTA targets |
+| `/lynx_led/admin` · `/admin/inventory` · `/admin/flash` · `/admin/ota` · `/admin/users` · `/admin/activity` | Staff hub, inventory, USB Web Serial flash, OTA, users/activity stubs |
+| `/lynx_led/claim` · `/share` · `/levels` · `/presets` · `/settings` | Gated off by default (`HomeownerControlMoved`); code retained for reversible restore |
 
 ---
 
 ## Next phases
 
-Voice (Google Home / Alexa account linking) after core control is solid.
+Voice (Google Home / Alexa account linking) after core control is solid. Path cutover `/lynx_led` → `/lynxdevices` is tracked separately.
