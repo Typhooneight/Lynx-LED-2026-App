@@ -6,6 +6,7 @@ namespace Lynx\Auth;
 use Lynx\Database;
 use Lynx\Request;
 use Lynx\Response;
+use Lynx\SchemaPatch;
 use PDO;
 
 /**
@@ -57,8 +58,16 @@ final class DeviceAuth
         }
 
         $pdo = Database::pdo();
+        // Best-effort patches so SELECT columns exist on Ace Host without shell migrate.
+        try {
+            SchemaPatch::ensureDeviceType();
+            SchemaPatch::ensureConnectionStatus();
+        } catch (\Throwable) {
+            // Continue; SELECT may still work on fully migrated DBs.
+        }
         $stmt = $pdo->prepare(
-            'SELECT id, serial, status, owner_user_id, device_token_hash, firmware_version,
+            'SELECT id, serial, device_type, status, connection_status, owner_user_id,
+                    device_token_hash, firmware_version, hw_revision,
                     last_seen_at, claimed_at, created_at, updated_at
              FROM devices
              WHERE device_token_hash = :hash

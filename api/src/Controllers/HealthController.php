@@ -25,7 +25,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.22.0-lynxdevices-path',
+            'version' => '0.23.0-auto-ota',
             'app_base' => Config::get('app_base'),
             'device_types' => DeviceTypes::catalog(),
             'db' => [
@@ -44,6 +44,7 @@ final class HealthController
                 'cmd_ack' => 'POST /api/device/cmd/ack',
                 'lwt' => 'POST /api/device/lwt',
                 'connection_status' => 'POST /api/device/connection-status',
+                'ota_check' => 'GET /api/device/ota/check',
             ],
             'owner_api' => [
                 'home' => 'GET|PUT /api/home',
@@ -74,6 +75,7 @@ final class HealthController
                 'ota_targets' => 'GET|POST /api/admin/ota/targets',
                 'ota_nudge' => 'POST /api/admin/ota/targets/{id}/nudge',
                 'ota_deactivate' => 'POST /api/admin/ota/targets/{id}/deactivate',
+                'ota_auto' => 'GET|PUT|POST /api/admin/ota/auto',
                 'firmware_releases' => 'GET /api/admin/firmware/releases?device_type=',
                 'firmware_bin' => 'GET /api/admin/firmware/releases/{tag}/bin?device_type=',
                 'firmware_flash_parts' => 'GET /api/admin/firmware/releases/{tag}/flash-parts?device_type=',

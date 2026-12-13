@@ -5,9 +5,11 @@ import {
   listInventory,
   listOtaTargets,
   nudgeOtaTarget,
+  putOtaAuto,
   setOtaTarget,
   type FirmwareRelease,
   type InventoryDevice,
+  type OtaAutoPolicy,
   type OtaTarget,
 } from '../api/devices'
 
@@ -45,15 +47,81 @@ function applyReleaseFields(
   setters.setVersion(versionFromTag(release.tag))
   setters.setManifestUrl(release.manifest?.url ?? '')
   setters.setArtifactUrl(release.bin.url)
-  // min_hw usually comes from manifest resolve on the server; leave blank unless already set.
+}
+
+function TargetCard({
+  title,
+  target,
+  busy,
+  onNudge,
+  onDeactivate,
+}: {
+  title: string
+  target: OtaTarget
+  busy: boolean
+  onNudge: (id: string) => void
+  onDeactivate: (id: string) => void
+}) {
+  const isHold = (target.mode ?? 'target') === 'hold'
+  return (
+    <div className="ota-card">
+      <div className="ota-card-head">
+        <strong>{title}</strong>
+        <code>{isHold ? 'HOLD' : target.version}</code>
+      </div>
+      <p className="muted-note">
+        {target.device_type ? (
+          <>
+            Type <code>{target.device_type}</code> ·{' '}
+          </>
+        ) : null}
+        {target.device_serial ?? target.device_id ?? 'fleet'}
+        {target.device_display_name ? ` · ${target.device_display_name}` : ''}
+        {!isHold ? (
+          <>
+            {' '}
+            · tag <code>{target.release_tag}</code>
+          </>
+        ) : null}
+        {target.device_firmware_version ? ` · running ${target.device_firmware_version}` : ''} ·{' '}
+        {fmtTs(target.set_at)}
+      </p>
+      {!isHold && target.artifact_url ? (
+        <p className="ota-url">
+          Binary: <a href={target.artifact_url}>{target.artifact_url}</a>
+        </p>
+      ) : null}
+      <div className="control-actions">
+        {!isHold ? (
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={busy}
+            onClick={() => onNudge(target.id)}
+          >
+            Nudge
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={busy}
+          onClick={() => onDeactivate(target.id)}
+        >
+          Deactivate
+        </button>
+      </div>
+    </div>
+  )
 }
 
 export default function AdminOta() {
-  const [fleet, setFleet] = useState<OtaTarget | null>(null)
+  const [fleets, setFleets] = useState<OtaTarget[]>([])
   const [devicePins, setDevicePins] = useState<OtaTarget[]>([])
   const [devices, setDevices] = useState<InventoryDevice[]>([])
   const [releases, setReleases] = useState<FirmwareRelease[]>([])
   const [repo, setRepo] = useState('')
+  const [auto, setAuto] = useState<OtaAutoPolicy | null>(null)
   const [releaseWarning, setReleaseWarning] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
@@ -62,6 +130,8 @@ export default function AdminOta() {
   const [busy, setBusy] = useState(false)
 
   const [scope, setScope] = useState<'fleet' | 'device'>('fleet')
+  const [mode, setMode] = useState<'target' | 'hold'>('target')
+  const [deviceType, setDeviceType] = useState('lynx_led')
   const [deviceId, setDeviceId] = useState('')
   const [selectedTag, setSelectedTag] = useState('')
   const [releaseTag, setReleaseTag] = useState('')
@@ -70,7 +140,7 @@ export default function AdminOta() {
   const [artifactUrl, setArtifactUrl] = useState('')
   const [sha256, setSha256] = useState('')
   const [minHw, setMinHw] = useState('')
-  const [nudge, setNudge] = useState(true)
+  const [nudge, setNudge] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
 
   const applySelected = useCallback((release: FirmwareRelease) => {
@@ -89,7 +159,7 @@ export default function AdminOta() {
     setReleasesLoading(true)
     setReleaseWarning(null)
     try {
-      const res = await listFirmwareReleases()
+      const res = await listFirmwareReleases(deviceType)
       if (res.error) {
         setReleaseWarning(res.message ?? res.error)
         setReleases([])
@@ -106,18 +176,20 @@ export default function AdminOta() {
     } finally {
       setReleasesLoading(false)
     }
-  }, [applySelected])
+  }, [applySelected, deviceType])
 
   const refresh = useCallback(async () => {
     setError(null)
     const [otaRes, invRes] = await Promise.all([listOtaTargets(), listInventory()])
     if (otaRes.error) {
       setError(otaRes.message ?? otaRes.error)
-      setFleet(null)
+      setFleets([])
       setDevicePins([])
+      setAuto(null)
     } else {
-      setFleet(otaRes.fleet)
+      setFleets(otaRes.fleets)
       setDevicePins(otaRes.devices)
+      setAuto(otaRes.auto ?? null)
     }
     if (!invRes.error) {
       setDevices(invRes.devices)
@@ -127,8 +199,11 @@ export default function AdminOta() {
 
   useEffect(() => {
     void refresh()
+  }, [refresh])
+
+  useEffect(() => {
     void loadReleases()
-  }, [refresh, loadReleases])
+  }, [loadReleases])
 
   function onSelectRelease(tag: string) {
     setSelectedTag(tag)
@@ -144,27 +219,42 @@ export default function AdminOta() {
     setError(null)
     setStatus(null)
     try {
-      const res = await setOtaTarget({
-        scope,
-        device_id: scope === 'device' ? deviceId : undefined,
-        release_tag: releaseTag.trim(),
-        version: version.trim() || undefined,
-        manifest_url: manifestUrl.trim() || undefined,
-        artifact_url: artifactUrl.trim() || undefined,
-        sha256: sha256.trim() || undefined,
-        min_hw: minHw.trim() || undefined,
-        nudge,
-      })
+      const res = await setOtaTarget(
+        mode === 'hold'
+          ? {
+              scope,
+              mode: 'hold',
+              device_id: scope === 'device' ? deviceId : undefined,
+              device_type: scope === 'fleet' ? deviceType : undefined,
+            }
+          : {
+              scope,
+              mode: 'target',
+              device_id: scope === 'device' ? deviceId : undefined,
+              device_type: scope === 'fleet' ? deviceType : undefined,
+              release_tag: releaseTag.trim(),
+              version: version.trim() || undefined,
+              manifest_url: manifestUrl.trim() || undefined,
+              artifact_url: artifactUrl.trim() || undefined,
+              sha256: sha256.trim() || undefined,
+              min_hw: minHw.trim() || undefined,
+              nudge,
+            },
+      )
       if (res.error) {
         setError(res.message ?? res.error)
         return
       }
-      const count = res.nudged?.length ?? 0
-      setStatus(
-        nudge
-          ? `Target saved. Enqueued ota_nudge for ${count} device${count === 1 ? '' : 's'}.`
-          : 'Target saved (nudge skipped).',
-      )
+      if (mode === 'hold') {
+        setStatus('Hold saved — devices will skip auto OTA while Ace Host is reachable.')
+      } else {
+        const count = res.nudged?.length ?? 0
+        setStatus(
+          nudge
+            ? `Force target saved. Enqueued ota_nudge for ${count} device${count === 1 ? '' : 's'}.`
+            : 'Force target saved (nudge skipped — devices pick it up via ota/check).',
+        )
+      }
       await refresh()
     } finally {
       setBusy(false)
@@ -205,113 +295,125 @@ export default function AdminOta() {
     }
   }
 
+  async function onToggleAuto(enabled: boolean) {
+    setBusy(true)
+    setError(null)
+    setStatus(null)
+    try {
+      const res = await putOtaAuto({ enabled })
+      if (res.error) {
+        setError(res.message ?? res.error)
+        return
+      }
+      setAuto(res.auto ?? null)
+      setStatus(enabled ? 'Auto OTA enabled.' : 'Auto OTA disabled (devices see policy hold).')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const claimable = devices.filter(
     (d) => !['revoked', 'retired', 'pre_provisioned'].includes(d.status),
   )
   const selected = releases.find((r) => r.tag === selectedTag) ?? null
+  const deviceTypes = Array.from(
+    new Set([
+      'lynx_led',
+      'lynx_poolman',
+      ...devices.map((d) => d.device_type).filter(Boolean) as string[],
+    ]),
+  )
 
   return (
     <section className="page">
-      <h1>OTA targets</h1>
+      <h1>OTA</h1>
       <p className="lede">
-        Point the fleet or a single device at a GitHub Release (
-        <code>.bin</code> + <code>manifest.json</code>). The form scans{' '}
-        {repo ? <code>{repo}</code> : 'the firmware repo'} and pre-selects the latest version.
+        Devices auto-check <code>GET /api/device/ota/check</code> and OTA from each product’s
+        GitHub Releases (HTTPS + sha256). Use this page to <strong>hold</strong> updates or{' '}
+        <strong>force-pin</strong> a version. Routine updates do not need a nudge.
       </p>
 
       {loading ? <p className="muted-note">Loading…</p> : null}
       {error ? <p className="form-error">{error}</p> : null}
       {status ? <p className="status-line">{status}</p> : null}
 
+      {auto ? (
+        <div className="ota-card">
+          <div className="ota-card-head">
+            <strong>Auto GitHub check</strong>
+            <code>{auto.enabled ? 'on' : 'off'}</code>
+          </div>
+          <p className="muted-note">
+            Interval {Math.round(auto.min_interval_ms / 3600000)}h · GitHub cache{' '}
+            {Math.round(auto.github_cache_ttl_ms / 60000)}m
+            {auto.allow_prerelease ? ' · prereleases allowed' : ' · stable preferred'}
+          </p>
+          <div className="control-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={busy || auto.enabled}
+              onClick={() => void onToggleAuto(true)}
+            >
+              Enable auto
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={busy || !auto.enabled}
+              onClick={() => void onToggleAuto(false)}
+            >
+              Disable (hold all)
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div className="ota-current">
-        <h2 className="subhead">Active targets</h2>
-        {!fleet && devicePins.length === 0 ? (
-          <p className="muted-note">No active fleet or device pins.</p>
+        <h2 className="subhead">Active pins / holds</h2>
+        {fleets.length === 0 && devicePins.length === 0 ? (
+          <p className="muted-note">
+            No active pins or holds — devices follow auto GitHub latest for their{' '}
+            <code>device_type</code>.
+          </p>
         ) : null}
 
-        {fleet ? (
-          <div className="ota-card">
-            <div className="ota-card-head">
-              <strong>Fleet</strong>
-              <code>{fleet.version}</code>
-            </div>
-            <p className="muted-note">
-              Tag <code>{fleet.release_tag}</code>
-              {fleet.set_by_email ? ` · set by ${fleet.set_by_email}` : ''} ·{' '}
-              {fmtTs(fleet.set_at)}
-            </p>
-            {fleet.manifest_url ? (
-              <p className="ota-url">
-                Manifest: <a href={fleet.manifest_url}>{fleet.manifest_url}</a>
-              </p>
-            ) : null}
-            {fleet.artifact_url ? (
-              <p className="ota-url">
-                Binary: <a href={fleet.artifact_url}>{fleet.artifact_url}</a>
-              </p>
-            ) : null}
-            <div className="control-actions">
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={busy}
-                onClick={() => void onNudge(fleet.id)}
-              >
-                Nudge fleet
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={busy}
-                onClick={() => void onDeactivate(fleet.id)}
-              >
-                Deactivate
-              </button>
-            </div>
-          </div>
-        ) : null}
+        {fleets.map((f) => (
+          <TargetCard
+            key={f.id}
+            title={`Fleet${(f.mode ?? '') === 'hold' ? ' hold' : ' pin'}`}
+            target={f}
+            busy={busy}
+            onNudge={(id) => void onNudge(id)}
+            onDeactivate={(id) => void onDeactivate(id)}
+          />
+        ))}
 
         {devicePins.map((pin) => (
-          <div className="ota-card" key={pin.id}>
-            <div className="ota-card-head">
-              <strong>Device pin</strong>
-              <code>{pin.version}</code>
-            </div>
-            <p className="muted-note">
-              {pin.device_serial ?? pin.device_id}
-              {pin.device_display_name ? ` · ${pin.device_display_name}` : ''} · tag{' '}
-              <code>{pin.release_tag}</code> · running{' '}
-              {pin.device_firmware_version ?? '—'} · {fmtTs(pin.set_at)}
-            </p>
-            {pin.artifact_url ? (
-              <p className="ota-url">
-                Binary: <a href={pin.artifact_url}>{pin.artifact_url}</a>
-              </p>
-            ) : null}
-            <div className="control-actions">
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={busy}
-                onClick={() => void onNudge(pin.id)}
-              >
-                Nudge device
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={busy}
-                onClick={() => void onDeactivate(pin.id)}
-              >
-                Deactivate
-              </button>
-            </div>
-          </div>
+          <TargetCard
+            key={pin.id}
+            title={`Device${(pin.mode ?? '') === 'hold' ? ' hold' : ' pin'}`}
+            target={pin}
+            busy={busy}
+            onNudge={(id) => void onNudge(id)}
+            onDeactivate={(id) => void onDeactivate(id)}
+          />
         ))}
       </div>
 
       <form className="auth-form ota-form" onSubmit={(e) => void onSubmit(e)}>
-        <h2 className="subhead">Set target</h2>
+        <h2 className="subhead">Set pin / hold</h2>
+
+        <label>
+          Mode
+          <select
+            value={mode}
+            onChange={(e) => setMode(e.target.value === 'hold' ? 'hold' : 'target')}
+          >
+            <option value="target">Force target (pin)</option>
+            <option value="hold">Hold (suppress auto OTA)</option>
+          </select>
+        </label>
 
         <label>
           Scope
@@ -319,12 +421,23 @@ export default function AdminOta() {
             value={scope}
             onChange={(e) => setScope(e.target.value === 'device' ? 'device' : 'fleet')}
           >
-            <option value="fleet">Fleet (default)</option>
-            <option value="device">Per-device pin</option>
+            <option value="fleet">Fleet (per device_type)</option>
+            <option value="device">Per-device</option>
           </select>
         </label>
 
-        {scope === 'device' ? (
+        {scope === 'fleet' ? (
+          <label>
+            Device type
+            <select value={deviceType} onChange={(e) => setDeviceType(e.target.value)}>
+              {deviceTypes.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
           <label>
             Device
             <select
@@ -336,195 +449,170 @@ export default function AdminOta() {
               {claimable.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.display_name ? `${d.display_name} (${d.serial})` : d.serial} —{' '}
-                  {d.status}
+                  {d.device_type ?? 'lynx_led'} · {d.status}
                   {d.firmware_version ? ` · fw ${d.firmware_version}` : ''}
                 </option>
               ))}
             </select>
           </label>
-        ) : null}
+        )}
 
-        <label>
-          Firmware version (from GitHub)
-          <select
-            value={selectedTag}
-            onChange={(e) => onSelectRelease(e.target.value)}
-            disabled={releasesLoading || releases.length === 0}
-            required={releases.length > 0}
-          >
-            {releasesLoading ? (
-              <option value="">Scanning GitHub releases…</option>
-            ) : releases.length === 0 ? (
-              <option value="">No releases with lynx-led-esp8266-*.bin found</option>
-            ) : (
-              releases.map((r) => (
-                <option key={r.tag} value={r.tag}>
-                  {r.tag}
-                  {r.prerelease ? ' (pre)' : ''}
-                  {r.bin?.name ? ` — ${r.bin.name}` : ''}
-                  {r.published_at ? ` · ${new Date(r.published_at).toLocaleDateString()}` : ''}
-                </option>
-              ))
-            )}
-          </select>
-        </label>
-
-        <div className="control-actions">
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={releasesLoading || busy}
-            onClick={() => void loadReleases()}
-          >
-            {releasesLoading ? 'Scanning…' : 'Rescan GitHub'}
-          </button>
-          {selected ? (
-            <span className="muted-note">
-              Latest pick: <code>{selected.tag}</code>
-              {selected.manifest ? ' · manifest found' : ' · no manifest.json asset'}
-            </span>
-          ) : null}
-        </div>
-
-        {releaseWarning ? <p className="form-error">{releaseWarning}</p> : null}
-
-        <label className="ota-check">
-          <input
-            type="checkbox"
-            checked={showAdvanced}
-            onChange={(e) => setShowAdvanced(e.target.checked)}
-          />
-          Show advanced fields (URLs / sha256)
-        </label>
-
-        {showAdvanced || releases.length === 0 ? (
+        {mode === 'target' ? (
           <>
             <label>
-              Release tag
-              <input
-                type="text"
-                value={releaseTag}
-                onChange={(e) => setReleaseTag(e.target.value)}
-                placeholder="v1.2.3"
-                required
-              />
+              Firmware version (from GitHub)
+              <select
+                value={selectedTag}
+                onChange={(e) => onSelectRelease(e.target.value)}
+                disabled={releasesLoading || releases.length === 0}
+                required={releases.length > 0}
+              >
+                {releasesLoading ? (
+                  <option value="">Scanning GitHub releases…</option>
+                ) : releases.length === 0 ? (
+                  <option value="">No matching .bin releases found</option>
+                ) : (
+                  releases.map((r) => (
+                    <option key={r.tag} value={r.tag}>
+                      {r.tag}
+                      {r.prerelease ? ' (pre)' : ''}
+                      {r.bin?.name ? ` — ${r.bin.name}` : ''}
+                      {r.published_at
+                        ? ` · ${new Date(r.published_at).toLocaleDateString()}`
+                        : ''}
+                    </option>
+                  ))
+                )}
+              </select>
             </label>
 
-            <label>
-              Version (optional if same as tag without v)
+            <div className="control-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={releasesLoading || busy}
+                onClick={() => void loadReleases()}
+              >
+                {releasesLoading ? 'Scanning…' : `Rescan ${repo || 'GitHub'}`}
+              </button>
+              {selected ? (
+                <span className="muted-note">
+                  Pick: <code>{selected.tag}</code>
+                  {selected.manifest ? ' · manifest found' : ' · no manifest.json'}
+                </span>
+              ) : null}
+            </div>
+
+            {releaseWarning ? <p className="form-error">{releaseWarning}</p> : null}
+
+            <label className="ota-check">
               <input
-                type="text"
-                value={version}
-                onChange={(e) => setVersion(e.target.value)}
-                placeholder="1.2.3"
+                type="checkbox"
+                checked={showAdvanced}
+                onChange={(e) => setShowAdvanced(e.target.checked)}
               />
+              Show advanced fields (URLs / sha256)
             </label>
 
-            <label>
-              Manifest URL (https)
-              <input
-                type="url"
-                value={manifestUrl}
-                onChange={(e) => setManifestUrl(e.target.value)}
-                placeholder="https://github.com/…/releases/download/v1.2.3/manifest.json"
-              />
-            </label>
+            {showAdvanced || releases.length === 0 ? (
+              <>
+                <label>
+                  Release tag
+                  <input
+                    type="text"
+                    value={releaseTag}
+                    onChange={(e) => setReleaseTag(e.target.value)}
+                    placeholder="v1.2.3"
+                    required
+                  />
+                </label>
+                <label>
+                  Version
+                  <input
+                    type="text"
+                    value={version}
+                    onChange={(e) => setVersion(e.target.value)}
+                    placeholder="1.2.3"
+                  />
+                </label>
+                <label>
+                  Manifest URL
+                  <input
+                    type="url"
+                    value={manifestUrl}
+                    onChange={(e) => setManifestUrl(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Artifact URL
+                  <input
+                    type="url"
+                    value={artifactUrl}
+                    onChange={(e) => setArtifactUrl(e.target.value)}
+                  />
+                </label>
+                <label>
+                  SHA-256
+                  <input
+                    type="text"
+                    value={sha256}
+                    onChange={(e) => setSha256(e.target.value)}
+                    pattern="[a-fA-F0-9]{64}"
+                  />
+                </label>
+                <label>
+                  Min hardware
+                  <input
+                    type="text"
+                    value={minHw}
+                    onChange={(e) => setMinHw(e.target.value)}
+                  />
+                </label>
+              </>
+            ) : (
+              <dl className="kv-list">
+                <div>
+                  <dt>Release tag</dt>
+                  <dd>
+                    <code>{releaseTag || '—'}</code>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Version</dt>
+                  <dd>
+                    <code>{version || '—'}</code>
+                  </dd>
+                </div>
+              </dl>
+            )}
 
-            <label>
-              Artifact URL (https .bin) — optional if manifest resolves
+            <label className="ota-check">
               <input
-                type="url"
-                value={artifactUrl}
-                onChange={(e) => setArtifactUrl(e.target.value)}
-                placeholder="https://github.com/…/lynx-led-esp8266-v1.2.3.bin"
+                type="checkbox"
+                checked={nudge}
+                onChange={(e) => setNudge(e.target.checked)}
               />
-            </label>
-
-            <label>
-              SHA-256 — optional if manifest resolves
-              <input
-                type="text"
-                value={sha256}
-                onChange={(e) => setSha256(e.target.value)}
-                placeholder="64 hex chars"
-                pattern="[a-fA-F0-9]{64}"
-              />
-            </label>
-
-            <label>
-              Min hardware (optional)
-              <input
-                type="text"
-                value={minHw}
-                onChange={(e) => setMinHw(e.target.value)}
-                placeholder="esp8266-pwm-v1"
-              />
+              Also enqueue <code>ota_nudge</code> now (optional — devices poll{' '}
+              <code>ota/check</code> by default)
             </label>
           </>
         ) : (
-          <dl className="kv-list">
-            <div>
-              <dt>Release tag</dt>
-              <dd>
-                <code>{releaseTag || '—'}</code>
-              </dd>
-            </div>
-            <div>
-              <dt>Version</dt>
-              <dd>
-                <code>{version || '—'}</code>
-              </dd>
-            </div>
-            <div>
-              <dt>Manifest</dt>
-              <dd className="ota-url">
-                {manifestUrl ? (
-                  <a href={manifestUrl} target="_blank" rel="noreferrer">
-                    {manifestUrl}
-                  </a>
-                ) : (
-                  <span className="muted-note">Not attached on this release</span>
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>Binary</dt>
-              <dd className="ota-url">
-                {artifactUrl ? (
-                  <a href={artifactUrl} target="_blank" rel="noreferrer">
-                    {artifactUrl}
-                  </a>
-                ) : (
-                  '—'
-                )}
-              </dd>
-            </div>
-          </dl>
+          <p className="muted-note">
+            Hold suppresses auto GitHub OTA for this scope while Ace Host is reachable. Clear
+            with Deactivate.
+          </p>
         )}
 
-        <label className="ota-check">
-          <input
-            type="checkbox"
-            checked={nudge}
-            onChange={(e) => setNudge(e.target.checked)}
-          />
-          Enqueue <code>ota_nudge</code> now
-        </label>
-
-        <button
-          type="submit"
-          className="btn-primary"
-          disabled={busy || (!releaseTag.trim() && releases.length === 0)}
-        >
-          {busy ? 'Saving…' : 'Save OTA target'}
+        <button type="submit" className="btn-primary" disabled={busy}>
+          {busy ? 'Saving…' : mode === 'hold' ? 'Save hold' : 'Save force target'}
         </button>
       </form>
 
       <p className="muted-note ota-doc-hint">
-        Asset layout: repo <code>docs/ota-github-releases.md</code> —{' '}
-        <code>lynx-led-esp8266-vX.Y.Z.bin</code> + <code>manifest.json</code> (
-        version, sha256, url, min_hw). Server resolves sha256/min_hw from the manifest when
-        omitted.
+        Contract: <code>docs/ota-github-releases.md</code> — device{' '}
+        <code>GET /api/device/ota/check</code> returns{' '}
+        <code>policy: auto|hold|force</code> + <code>target</code> + <code>check_after_s</code>.
+        Private repos need <code>firmware.github_token</code> in <code>config.local.php</code>.
       </p>
     </section>
   )

@@ -81,11 +81,12 @@ return [
     // Long-poll cap under PHP max_execution_time on Ace Host.
     'device_cmd_wait_ms_max' => 25_000,
 
-    // Companion firmware GitHub Releases (USB flash + OTA asset listing).
+    // Companion firmware GitHub Releases (USB flash + OTA asset listing + auto OTA).
     // Mapped per devices.device_type. Repos may be private — set github_token
     // (fine-grained PAT, contents:read on both firmware repos) in config.local.php
-    // so Ace Host can list/proxy Release .bin assets. Never put a token on the device.
-    // Without a token, Admin → USB flash still works via local .bin.
+    // so Ace Host can list/proxy Release .bin assets and answer device ota/check.
+    // Never put a token on the device. Without a token, Admin → USB flash still
+    // works via local .bin; auto OTA for private repos will soft-fail until set.
     // Legacy github_repo still overrides the lynx_led entry when firmware.repos is omitted.
     'firmware' => [
         'github_owner' => getenv('LYNX_FIRMWARE_GITHUB_OWNER') ?: 'Typhooneight',
@@ -99,5 +100,17 @@ return [
                 'github_repo' => 'Lynx-PoolMan-2026-Firmware',
             ],
         ],
+    ],
+
+    // Device auto OTA (GET /api/device/ota/check). Admin can override via
+    // GET|PUT /api/admin/ota/auto (stored in app_settings.ota.auto).
+    // Defaults below apply until that row exists.
+    'ota' => [
+        'auto_check_enabled' => true,
+        // Minimum gap between device checks (also returned as check_after_ms).
+        'auto_check_min_interval_ms' => 21_600_000, // 6 hours
+        // Ace Host caches GitHub latest release per device_type.
+        'github_cache_ttl_ms' => 3_600_000, // 1 hour
+        'allow_prerelease' => false,
     ],
 ];
