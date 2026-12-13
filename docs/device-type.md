@@ -1,6 +1,6 @@
 # Device type column
 
-**Version:** `0.16.0-poolman-cmds`  
+**Version:** `0.19.1-default-display-name`  
 **Audience:** Admin register, iOS product chrome, per-product OTA / commands
 
 ## Column
@@ -35,6 +35,15 @@ Ace Host auto-apply: `SchemaPatch::ensureDeviceType()` on list / register / clai
 ```
 
 Omit `device_type` → `lynx_led`. Unknown type → `400 invalid_device_type`.
+
+On success the API sets **`display_name`** to `{productToken}-{last4 of serial}` when not supplied by the client:
+
+| `device_type` | Token | Example |
+|--------------|-------|---------|
+| `lynx_poolman` | `PoolMan` | `PoolMan-F8B8` |
+| `lynx_led` | `LED` | `LED-ABCD` |
+
+Returned in the register JSON as `display_name` and `provisioning_blob.name` (for BLE / FACTORY write). Owners can rename later via Settings.
 
 ### List / inventory / claim
 
