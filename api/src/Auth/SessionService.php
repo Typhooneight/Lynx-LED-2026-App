@@ -103,7 +103,7 @@ final class SessionService
     private static function setCookie(string $token, int $expiresMs): void
     {
         $name = (string) Config::get('session.cookie_name', 'lynx_session');
-        $path = (string) Config::get('session.cookie_path', '/lynx_led');
+        $path = (string) Config::get('session.cookie_path', '/lynxdevices');
         $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
             || (isset($_SERVER['SERVER_PORT']) && (string) $_SERVER['SERVER_PORT'] === '443');
 
@@ -119,7 +119,7 @@ final class SessionService
     private static function clearCookie(): void
     {
         $name = (string) Config::get('session.cookie_name', 'lynx_session');
-        $path = (string) Config::get('session.cookie_path', '/lynx_led');
+        $path = (string) Config::get('session.cookie_path', '/lynxdevices');
         setcookie($name, '', [
             'expires' => time() - 3600,
             'path' => $path,

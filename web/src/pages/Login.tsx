@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react
 import { useAuth } from '../auth/AuthContext'
 import { fetchOAuthStatus, isStaff, type OAuthProviders } from '../auth/api'
 import { HOMEOWNER_WEB_CONTROL } from '../config/features'
+import { API_ROOT } from '../config/paths'
 
 export default function Login() {
   const { user, loading, login } = useAuth()
@@ -85,7 +86,7 @@ export default function Login() {
           {googleOn ? (
             <a
               className="btn-oauth btn-oauth-google"
-              href={`/lynx_led/api/auth/oauth/google?return_to=${returnTo}`}
+              href={`${API_ROOT}/auth/oauth/google?return_to=${returnTo}`}
             >
               Continue with Google
             </a>
@@ -93,7 +94,7 @@ export default function Login() {
           {appleOn ? (
             <a
               className="btn-oauth btn-oauth-apple"
-              href={`/lynx_led/api/auth/oauth/apple?return_to=${returnTo}`}
+              href={`${API_ROOT}/auth/oauth/apple?return_to=${returnTo}`}
             >
               Continue with Apple
             </a>

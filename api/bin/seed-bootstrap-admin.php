@@ -7,7 +7,7 @@ declare(strict_types=1);
  * Usage (from repo root, when PHP CLI is available):
  *   php api/bin/seed-bootstrap-admin.php
  *
- * On Ace Host without shell: POST/GET /lynx_led/api/auth/bootstrap after
+ * On Ace Host without shell: POST/GET /lynxdevices/api/auth/bootstrap after
  * setting bootstrap.admin_* in config.local.php (never commit that file).
  *
  * Do not pass the PDF password on the command line — read it from config only.

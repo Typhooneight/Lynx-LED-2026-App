@@ -1,8 +1,10 @@
 /** SoftAP Wi‑Fi handoff (device-identity contract §7.2). */
 
+import { DEFAULT_API_BASE as CANONICAL_API_BASE } from '../config/paths'
+
 export const SOFTAP_BASE = 'http://192.168.4.1'
 export const SOFTAP_PROVISION_PATH = '/'
-export const DEFAULT_API_BASE = 'https://www.typhooneight.com/lynx_led'
+export const DEFAULT_API_BASE = CANONICAL_API_BASE
 export const AP_SSID_PREFIX = 'Lynx-'
 
 export type SoftApProvisionPayload = {

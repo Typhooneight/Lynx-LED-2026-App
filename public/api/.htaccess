@@ -1,4 +1,4 @@
-# Route all /lynx_led/api/* requests to the PHP front controller.
+# Route all /lynxdevices/api/* requests to the PHP front controller.
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteCond %{REQUEST_FILENAME} !-f

@@ -68,8 +68,9 @@ final class Router
         $path = parse_url($uri, PHP_URL_PATH) ?: '/';
         $path = $this->normalize($path);
 
-        // Strip /lynx_led/api or /api prefix depending on deploy path.
-        foreach (['/lynx_led/api', '/api'] as $prefix) {
+        // Strip public-path /api or bare /api depending on deploy path.
+        // Keep /lynx_led/api for any dual-path / redirect edge cases during cutover.
+        foreach (['/lynxdevices/api', '/lynx_led/api', '/api'] as $prefix) {
             if ($path === $prefix) {
                 $path = '/';
                 break;

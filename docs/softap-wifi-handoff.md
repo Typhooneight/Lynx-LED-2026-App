@@ -5,7 +5,7 @@
 > SoftAP remains documented for ESP8266-era LED firmware only until that fleet moves to ESP32.
 
 **Contract:** device identity §7.2 (historical SoftAP)  
-**SPA:** `/lynx_led/claim` success → SoftAP provision panel (legacy)  
+**SPA:** `/lynxdevices/claim` success → SoftAP provision panel (legacy)  
 **Lab:** Admin → USB flash → Issue device token → same panel (token in memory only)
 
 ---
@@ -30,7 +30,7 @@
   "wifi_password": "...",
   "device_id": "<uuid>",
   "device_token": "<token>",
-  "api_base": "https://www.typhooneight.com/lynx_led"
+  "api_base": "https://www.typhooneight.com/lynxdevices"
 }
 ```
 

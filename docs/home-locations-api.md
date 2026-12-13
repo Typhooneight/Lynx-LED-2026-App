@@ -30,7 +30,7 @@ Applied automatically via `SchemaPatch::ensureHomeLocations()` on first hit (Ace
 Redeploy `api/` + `public/api/` (and `sql/` optional) via existing SFTP path. **Do not overwrite `config.local.php`.** After deploy, confirm:
 
 ```bash
-curl -sS https://www.typhooneight.com/lynx_led/api/health | grep home-locations
+curl -sS https://www.typhooneight.com/lynxdevices/api/health | grep home-locations
 ```
 
-Then authenticated `GET /lynx_led/api/home` should return `home` + `locations`.
+Then authenticated `GET /lynxdevices/api/home` should return `home` + `locations`.

@@ -8,11 +8,17 @@ declare(strict_types=1);
 
 return [
     'env' => 'production',
-    'app_base' => 'https://www.typhooneight.com/lynx_led',
+    'app_base' => 'https://www.typhooneight.com/lynxdevices',
+
+    // Must match the public path so session cookies are sent to the SPA + API.
+    'session' => [
+        'cookie_path' => '/lynxdevices',
+    ],
 
     'db' => [
         'host' => 'localhost',
         'port' => 3306,
+        // Existing Ace Host DB name — do not rename as part of URL cutover.
         'name' => 'typhoone_lynx_led',
         'user' => 'typhoone_lynx_led',
         'pass' => 'REPLACE_ME',

@@ -55,7 +55,7 @@ Owners may rename later via `PATCH /api/devices/{id}`.
     "display_name": "Lynx PoolMan-A3F2",
     "claim_secret": "<url-safe-base64>",
     "qr_payload": "lynxdevices:claim:1:<device_id>:<claim_secret>",
-    "api_base": "https://www.typhooneight.com/lynx_led"
+    "api_base": "https://www.typhooneight.com/lynxdevices"
   }
 }
 ```

@@ -1,8 +1,22 @@
 # Google OAuth + Apple Sign In — setup for Ace Host
 
-**App URL:** `https://www.typhooneight.com/lynx_led`  
+**App URL:** `https://www.typhooneight.com/lynxdevices`  
 **Secrets:** only in `config/config.local.php` (mode 600) or env — **never commit**.  
 Until credentials are present, providers stay **gated** (`enabled: false`, start URLs return **501**). Local email/password auth keeps working.
+
+### Path cutover — register these redirect URIs
+
+Public path moved from `/lynx_led` → `/lynxdevices`. Andrew owns Google/Apple Console updates and issues **new** client keys for the new redirect URIs. Do not invent secrets; leave `client_id` / `client_secret` / Apple key material empty in examples until Console values exist.
+
+Paste **exactly** (no trailing slash):
+
+| Provider | Redirect / Return URI |
+|----------|------------------------|
+| Google (www) | `https://www.typhooneight.com/lynxdevices/api/auth/oauth/google/callback` |
+| Google (apex, optional) | `https://typhooneight.com/lynxdevices/api/auth/oauth/google/callback` |
+| Apple Services ID Return URL | `https://www.typhooneight.com/lynxdevices/api/auth/oauth/apple/callback` |
+
+Ace Host deploy + redirect stub: [`docs/path-cutover.md`](path-cutover.md).
 
 ---
 
@@ -25,10 +39,10 @@ Until credentials are present, providers stay **gated** (`enabled: false`, start
      - `https://www.typhooneight.com`
      - `https://typhooneight.com` (optional)
    - **Authorized redirect URIs** — paste **exactly** (must match live `redirect_uri`; no trailing slash):
-     - `https://www.typhooneight.com/lynx_led/api/auth/oauth/google/callback`
-     - Optional apex: `https://typhooneight.com/lynx_led/api/auth/oauth/google/callback`  
+     - `https://www.typhooneight.com/lynxdevices/api/auth/oauth/google/callback`
+     - Optional apex: `https://typhooneight.com/lynxdevices/api/auth/oauth/google/callback`  
      Live Ace Host currently sends the **www** URI only (`app_base` + `/api/auth/oauth/google/callback`).  
-     Common mismatches: omitting `/lynx_led`, registering the start path `/oauth/google`, `http://`, or a trailing `/`.
+     Common mismatches: omitting `/lynxdevices`, registering the start path `/oauth/google`, `http://`, or a trailing `/`.
 4. Copy:
    - **Client ID** → `oauth.google.client_id`
    - **Client secret** → `oauth.google.client_secret`
@@ -47,7 +61,7 @@ Requires an [Apple Developer Program](https://developer.apple.com/) membership.
      - Primary App ID: the App ID from step 1
      - **Domains and Subdomains:** `www.typhooneight.com`
      - **Return URLs:**  
-       `https://www.typhooneight.com/lynx_led/api/auth/oauth/apple/callback`
+       `https://www.typhooneight.com/lynxdevices/api/auth/oauth/apple/callback`
    - Save / Continue / Done, then **Save** the Services ID.
 3. **Keys → (+)**
    - Name: `Lynx LED Sign In`
@@ -71,11 +85,11 @@ Confirm in [Apple Developer → Identifiers](https://developer.apple.com/account
 2. **Sign In with Apple** is enabled on that Services ID → Configure:
    - Domains: `www.typhooneight.com` (and apex if used)
    - Return URL (exact):  
-     `https://www.typhooneight.com/lynx_led/api/auth/oauth/apple/callback`
+     `https://www.typhooneight.com/lynxdevices/api/auth/oauth/apple/callback`
 3. Click **Save** on the configure sheet **and** **Save** on the Services ID itself.
 4. Primary App ID (used by the Services ID) also has **Sign In with Apple** enabled.
 5. Key `QWT2MGVCQV` (or your Key ID) has **Sign In with Apple** and is linked to that same primary App ID / team `4GQ5ZNT242`.
-6. Wait a few minutes after saving; retry `/lynx_led/login` → Continue with Apple.
+6. Wait a few minutes after saving; retry `/lynxdevices/login` → Continue with Apple.
 
 JWT `client_secret` (Team ID + Key ID + `.p8`) is only used on **token exchange after** authorize succeeds. If Apple already shows `invalid_client` on the sign-in page, fix the Services ID / return URL first — the Ace Host `.p8` path is not the cause of that screen.
 
@@ -93,7 +107,7 @@ Merge into the existing file — **do not** wipe DB or bootstrap keys.
         'client_id' => '….apps.googleusercontent.com',
         'client_secret' => 'GOCSPX-…',
         // optional override; default is app_base + /api/auth/oauth/google/callback
-        // 'redirect_uri' => 'https://www.typhooneight.com/lynx_led/api/auth/oauth/google/callback',
+        // 'redirect_uri' => 'https://www.typhooneight.com/lynxdevices/api/auth/oauth/google/callback',
         // Native iOS OAuth client (optional if the app sets GID serverClientID = web client_id)
         // 'ios_client_id' => '….apps.googleusercontent.com',
     ],
@@ -137,7 +151,7 @@ Web OAuth uses the **Services ID**. Native Sign in with Apple uses the **App ID 
    ```
    Redeploy is **not** required for this key if you only edit `config.local.php` on the server (leave other keys alone).
 4. iOS app calls:
-   `POST /lynx_led/api/auth/oauth/apple/native`  
+   `POST /lynxdevices/api/auth/oauth/apple/native`  
    Body: `{ "identity_token": "<JWT>", "email": optional, "full_name": optional }`  
    Response: `{ "token", "user" }` (same shape as email login).
 
@@ -170,7 +184,7 @@ Web Google OAuth already uses the **Web application** client. Native iOS needs a
    ```
    Not required when the app sets `serverClientID` to the web client (preferred). Leave existing `client_id` / `client_secret` alone.
 6. iOS app calls:
-   `POST /lynx_led/api/auth/oauth/google/native`  
+   `POST /lynxdevices/api/auth/oauth/google/native`  
    Body: `{ "id_token": "<JWT>", "email": optional, "display_name": optional }`  
    Response: `{ "token", "user" }` (same shape as email login).
 
@@ -201,9 +215,9 @@ SPA finish URL: `{app_base}/oauth/callback?token=…`
 
 ## Smoke after credentials
 
-1. `GET /lynx_led/api/health` → `auth.oauth.google.enabled` / `apple.enabled` true when configured  
-2. `GET /lynx_led/api/auth/oauth/status` → same  
-3. Open `/lynx_led/login` → buttons visible → complete one provider → land signed in  
+1. `GET /lynxdevices/api/health` → `auth.oauth.google.enabled` / `apple.enabled` true when configured  
+2. `GET /lynxdevices/api/auth/oauth/status` → same  
+3. Open `/lynxdevices/login` → buttons visible → complete one provider → land signed in  
 4. iOS: Sign in with Apple → `POST …/apple/native` → home screen  
 5. iOS: Continue with Google → `POST …/google/native` → home screen  
 6. Confirm row in `user_oauth_accounts` and session cookie / Bearer token  
@@ -213,7 +227,7 @@ Without credentials, only step 1–2 with `enabled: false` and 501 on start URLs
 Empty native body checks (after Ace Host redeploy):
 
 ```bash
-curl -sS -X POST https://www.typhooneight.com/lynx_led/api/auth/oauth/google/native \
+curl -sS -X POST https://www.typhooneight.com/lynxdevices/api/auth/oauth/google/native \
   -H 'Content-Type: application/json' -d '{}'
 # 400 missing_id_token
 ```

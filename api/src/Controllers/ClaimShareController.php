@@ -346,7 +346,7 @@ final class ClaimShareController
             'max_uses' => $maxUses,
         ]);
 
-        $appBase = rtrim((string) Config::get('app_base', 'https://www.typhooneight.com/lynx_led'), '/');
+        $appBase = rtrim((string) Config::get('app_base', 'https://www.typhooneight.com/lynxdevices'), '/');
         $qrUrl = $appBase . '/share?d=' . rawurlencode($deviceId)
             . '&i=' . rawurlencode($secret) . '&v=1';
 
@@ -648,7 +648,7 @@ final class ClaimShareController
         string $ownerUserId,
         ?string $deviceToken
     ): array {
-        $appBase = rtrim((string) Config::get('app_base', 'https://www.typhooneight.com/lynx_led'), '/');
+        $appBase = rtrim((string) Config::get('app_base', 'https://www.typhooneight.com/lynxdevices'), '/');
         $out = [
             'device_id' => $deviceId,
             'serial' => $serial,

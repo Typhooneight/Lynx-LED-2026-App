@@ -1,7 +1,8 @@
 import type { AuthResponse, OAuthProviders, User } from './types'
+import { API_ROOT } from '../config/paths'
 
 const TOKEN_KEY = 'lynx_session_token'
-const API = '/lynx_led/api'
+const API = API_ROOT
 
 export type { OAuthProviders }
 
