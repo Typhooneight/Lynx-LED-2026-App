@@ -69,6 +69,7 @@ export type CommandResult = {
 export type InventoryDevice = {
   id: string
   serial: string
+  device_type?: string | null
   display_name?: string | null
   status: string
   owner_user_id?: string | null
