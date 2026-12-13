@@ -580,7 +580,7 @@ export default function AdminFlash() {
       setRegDeviceId(res.device_id)
       setRegDeviceSerial(res.serial ?? regSerial)
       setRegSerial(res.serial ?? regSerial)
-      setClaimUrl(res.claim?.qr_url ?? null)
+      setClaimUrl(res.claim?.qr_payload ?? null)
       setRegMsg(
         `Registered ${res.serial} as ${res.display_name ?? res.serial} (${res.device_type ?? deviceType}, ${res.status}). Share the claim QR with the owner.`,
       )
@@ -1023,10 +1023,7 @@ export default function AdminFlash() {
           {regMsg ? <p className="status-line">{regMsg}</p> : null}
           {claimUrl ? (
             <p className="ota-url">
-              Claim QR URL:{' '}
-              <a href={claimUrl} target="_blank" rel="noreferrer">
-                {claimUrl}
-              </a>
+              Claim QR payload (app scan, not a web URL): <code>{claimUrl}</code>
             </p>
           ) : null}
           {issuedToken && regDeviceId && deviceType !== 'lynx_poolman' ? (

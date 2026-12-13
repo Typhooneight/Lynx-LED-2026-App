@@ -42,9 +42,11 @@ $router->post('/device/state', [DeviceController::class, 'state']);
 $router->get('/device/cmd', [DeviceController::class, 'cmd']);
 $router->post('/device/cmd/ack', [DeviceController::class, 'cmdAck']);
 $router->post('/device/lwt', [DeviceController::class, 'lwt']);
+$router->post('/device/connection-status', [DeviceController::class, 'connectionStatus']);
 
-// Claim / share (session)
+// Claim / share / ownership (session) — iOS QR claim + Remove Device
 $router->post('/devices/claim', [ClaimShareController::class, 'claim']);
+$router->post('/devices/{device_id}/release', [ClaimShareController::class, 'release']);
 $router->post('/devices/{device_id}/shares', [ClaimShareController::class, 'createShare']);
 $router->get('/devices/{device_id}/shares', [ClaimShareController::class, 'listShares']);
 $router->post('/devices/{device_id}/shares/accept', [ClaimShareController::class, 'acceptShare']);
@@ -73,6 +75,8 @@ $router->post('/devices/{device_id}/commands', [AdminDeviceController::class, 'e
 // Admin / operator
 $router->get('/admin/devices', [AdminDeviceController::class, 'inventory']);
 $router->post('/admin/devices/register', [AdminDeviceController::class, 'register']);
+$router->post('/admin/devices/{device_id}/unregister', [AdminDeviceController::class, 'unregister']);
+$router->delete('/admin/devices/{device_id}', [AdminDeviceController::class, 'unregister']);
 $router->post('/admin/devices/{device_id}/reissue-claim', [AdminDeviceController::class, 'reissueClaim']);
 $router->post('/admin/devices/{device_id}/issue-token', [AdminDeviceController::class, 'issueToken']);
 $router->post('/admin/devices/{device_id}/commands', [AdminDeviceController::class, 'enqueueCommand']);

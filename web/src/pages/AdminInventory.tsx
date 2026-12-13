@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   listInventory,
   reissueClaim,
+  unregisterDevice,
   type InventoryDevice,
 } from '../api/devices'
 
@@ -48,6 +49,7 @@ export default function AdminInventory() {
   const [status, setStatus] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [qrBusyId, setQrBusyId] = useState<string | null>(null)
+  const [unregisterBusyId, setUnregisterBusyId] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -72,12 +74,12 @@ export default function AdminInventory() {
     setQrBusyId(device.id)
     try {
       const res = await reissueClaim(device.id)
-      if (res.error || !res.claim?.qr_url) {
+      if (res.error || !res.claim?.qr_payload) {
         setError(res.message ?? res.error ?? 'Could not re-issue claim QR')
         return
       }
       const { toDataURL } = await import('qrcode')
-      const dataUrl = await toDataURL(res.claim.qr_url, {
+      const dataUrl = await toDataURL(res.claim.qr_payload, {
         errorCorrectionLevel: 'M',
         margin: 2,
         width: 512,
@@ -86,7 +88,7 @@ export default function AdminInventory() {
       const safeSerial = device.serial.replace(/[^A-Z0-9-]+/gi, '_')
       downloadDataUrl(dataUrl, `lynx-claim-${safeSerial}.png`)
       setStatus(
-        `Downloaded claim QR for ${device.serial}. Previous claim links for this device are now invalid.`,
+        `Downloaded claim QR for ${device.serial}. Previous claim payloads for this device are now invalid.`,
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -95,12 +97,36 @@ export default function AdminInventory() {
     }
   }
 
+  async function onUnregister(device: InventoryDevice) {
+    const ok = window.confirm(
+      `Unregister ${device.serial}? This removes the Ace Host registration and frees the serial.`,
+    )
+    if (!ok) return
+    setError(null)
+    setStatus(null)
+    setUnregisterBusyId(device.id)
+    try {
+      const res = await unregisterDevice(device.id)
+      if (res.error || !res.ok) {
+        setError(res.message ?? res.error ?? 'Unregister failed')
+        return
+      }
+      setDevices((prev) => prev.filter((d) => d.id !== device.id))
+      setStatus(`Unregistered ${device.serial}.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setUnregisterBusyId(null)
+    }
+  }
+
   return (
     <section className="page">
       <h1>Field inventory</h1>
       <p className="lede">
-        Devices with status, serial, and owner. Pre-provisioned rows can download a fresh claim QR
-        (rotates the claim secret).
+        Devices with status, serial, connection, and owner. Pre-provisioned rows can download a
+        fresh opaque claim QR (rotates the claim secret). Unregister removes the backend
+        registration.
       </p>
 
       {loading ? <p className="muted-note">Loading…</p> : null}
@@ -119,9 +145,11 @@ export default function AdminInventory() {
                 <th>Serial</th>
                 <th>Name</th>
                 <th>Status</th>
+                <th>Connection</th>
                 <th>Owner</th>
                 <th>Firmware</th>
                 <th>Last seen</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -148,9 +176,20 @@ export default function AdminInventory() {
                       ) : null}
                     </span>
                   </td>
+                  <td>{d.connection_status_label ?? d.connection_status ?? '—'}</td>
                   <td>{d.owner_email ?? '—'}</td>
                   <td>{d.firmware_version ?? '—'}</td>
                   <td>{fmtTs(d.last_seen_at)}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={unregisterBusyId === d.id}
+                      onClick={() => void onUnregister(d)}
+                    >
+                      Unregister
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -13,6 +13,7 @@ final class SchemaPatch
     private static bool $displayNameReady = false;
     private static bool $deviceTypeReady = false;
     private static bool $homeLocationsReady = false;
+    private static bool $connectionStatusReady = false;
 
     /**
      * Known product keys for devices.device_type.
@@ -124,5 +125,35 @@ final class SchemaPatch
         }
 
         self::$homeLocationsReady = true;
+    }
+
+    /**
+     * Ensure devices.connection_status (+ updated_at) for Wi-Fi / server presence.
+     * Orthogonal to lifecycle status (pre_provisioned / claimed / online / …).
+     */
+    public static function ensureConnectionStatus(): void
+    {
+        if (self::$connectionStatusReady) {
+            return;
+        }
+
+        $pdo = Database::pdo();
+        $stmt = $pdo->query("SHOW COLUMNS FROM devices LIKE 'connection_status'");
+        $row = $stmt !== false ? $stmt->fetch(PDO::FETCH_ASSOC) : false;
+        if ($row === false) {
+            $pdo->exec(
+                "ALTER TABLE devices ADD COLUMN connection_status VARCHAR(32) NOT NULL DEFAULT 'not_connected' AFTER status"
+            );
+        }
+
+        $stmt2 = $pdo->query("SHOW COLUMNS FROM devices LIKE 'connection_status_updated_at'");
+        $row2 = $stmt2 !== false ? $stmt2->fetch(PDO::FETCH_ASSOC) : false;
+        if ($row2 === false) {
+            $pdo->exec(
+                'ALTER TABLE devices ADD COLUMN connection_status_updated_at BIGINT NULL AFTER connection_status'
+            );
+        }
+
+        self::$connectionStatusReady = true;
     }
 }

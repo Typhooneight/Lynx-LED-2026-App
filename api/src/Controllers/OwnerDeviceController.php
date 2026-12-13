@@ -9,6 +9,7 @@ use Lynx\Auth\DeviceAuth;
 use Lynx\ColourGroups;
 use Lynx\Database;
 use Lynx\DeviceAccess;
+use Lynx\Provisioning;
 use Lynx\Request;
 use Lynx\Response;
 use Lynx\SchemaPatch;
@@ -30,6 +31,7 @@ final class OwnerDeviceController
         SchemaPatch::ensureDeviceDisplayName();
         SchemaPatch::ensureDeviceType();
         SchemaPatch::ensureHomeLocations();
+        SchemaPatch::ensureConnectionStatus();
         $auth = AuthService::requireUser(null, false);
         $pdo = Database::pdo();
         $userId = (string) $auth['user']['id'];
@@ -38,7 +40,9 @@ final class OwnerDeviceController
 
         if ($isStaff) {
             $stmt = $pdo->prepare(
-                "SELECT d.id, d.serial, d.device_type, d.display_name, d.location_id, d.status, d.owner_user_id, d.firmware_version,
+                "SELECT d.id, d.serial, d.device_type, d.display_name, d.location_id, d.status,
+                        d.connection_status, d.connection_status_updated_at,
+                        d.owner_user_id, d.firmware_version,
                         d.last_seen_at, d.notes, d.hw_revision,
                         s.master_level, s.power_on, s.active_preset, s.fade_ms, s.updated_at AS state_updated_at,
                         CASE
@@ -59,7 +63,9 @@ final class OwnerDeviceController
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } else {
             $stmt = $pdo->prepare(
-                "SELECT d.id, d.serial, d.device_type, d.display_name, d.location_id, d.status, d.owner_user_id, d.firmware_version,
+                "SELECT d.id, d.serial, d.device_type, d.display_name, d.location_id, d.status,
+                        d.connection_status, d.connection_status_updated_at,
+                        d.owner_user_id, d.firmware_version,
                         d.last_seen_at, d.notes, d.hw_revision,
                         s.master_level, s.power_on, s.active_preset, s.fade_ms, s.updated_at AS state_updated_at,
                         CASE WHEN d.owner_user_id = :uid THEN 'owner' ELSE 'shared' END AS access
@@ -104,12 +110,15 @@ final class OwnerDeviceController
         $stmt->execute([':id' => $deviceId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
+        $conn = (string) ($ctx['device']['connection_status'] ?? 'not_connected');
         if ($row === false) {
             $payload = [
                 'device_id' => $deviceId,
                 'serial' => $ctx['device']['serial'],
                 'device_type' => $deviceType,
                 'status' => $ctx['device']['status'],
+                'connection_status' => $conn,
+                'connection_status_label' => Provisioning::connectionStatusLabel($conn),
                 'access' => $ctx['access'],
                 'state' => [
                     'master' => 100,
@@ -135,6 +144,12 @@ final class OwnerDeviceController
             'device_type' => $deviceType,
             'display_name' => $ctx['device']['display_name'] ?? null,
             'status' => $ctx['device']['status'],
+            'connection_status' => $conn,
+            'connection_status_label' => Provisioning::connectionStatusLabel($conn),
+            'connection_status_updated_at' => isset($ctx['device']['connection_status_updated_at'])
+                && $ctx['device']['connection_status_updated_at'] !== null
+                ? (int) $ctx['device']['connection_status_updated_at']
+                : null,
             'access' => $ctx['access'],
             'firmware_version' => $ctx['device']['firmware_version'],
             'last_seen_at' => $ctx['device']['last_seen_at'] !== null
@@ -735,6 +750,7 @@ final class OwnerDeviceController
     /** @param array<string, mixed> $row */
     private static function formatDeviceListRow(array $row): array
     {
+        $conn = (string) ($row['connection_status'] ?? 'not_connected');
         return [
             'id' => strtolower((string) $row['id']),
             'serial' => $row['serial'],
@@ -744,6 +760,12 @@ final class OwnerDeviceController
                 ? strtolower((string) $row['location_id'])
                 : null,
             'status' => $row['status'],
+            'connection_status' => $conn,
+            'connection_status_label' => Provisioning::connectionStatusLabel($conn),
+            'connection_status_updated_at' => isset($row['connection_status_updated_at'])
+                && $row['connection_status_updated_at'] !== null
+                ? (int) $row['connection_status_updated_at']
+                : null,
             'access' => $row['access'],
             'firmware_version' => $row['firmware_version'],
             'last_seen_at' => $row['last_seen_at'] !== null ? (int) $row['last_seen_at'] : null,

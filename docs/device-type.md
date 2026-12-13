@@ -1,6 +1,6 @@
 # Device type column
 
-**Version:** `0.19.1-default-display-name`  
+**Version:** `0.20.0-provisioning-qr`  
 **Audience:** Admin register, iOS product chrome, per-product OTA / commands
 
 ## Column
@@ -36,14 +36,14 @@ Ace Host auto-apply: `SchemaPatch::ensureDeviceType()` on list / register / clai
 
 Omit `device_type` → `lynx_led`. Unknown type → `400 invalid_device_type`.
 
-On success the API sets **`display_name`** to `{productToken}-{last4 of serial}` when not supplied by the client:
+On success the API sets **`display_name`** to `{product label}-{last4 of serial}` when not supplied by the client (last4 = last four alphanumeric characters of the serial):
 
-| `device_type` | Token | Example |
+| `device_type` | Label | Example |
 |--------------|-------|---------|
-| `lynx_poolman` | `PoolMan` | `PoolMan-F8B8` |
-| `lynx_led` | `LED` | `LED-ABCD` |
+| `lynx_poolman` | `Lynx PoolMan` | `Lynx PoolMan-A3F2` |
+| `lynx_led` | `Lynx LED` | `Lynx LED-ABCD` |
 
-Returned in the register JSON as `display_name` and `provisioning_blob.name` (for BLE / FACTORY write). Owners can rename later via Settings.
+Returned in the register JSON as `display_name` and `provisioning_blob.name` (for BLE / FACTORY write). Claim QR uses opaque `claim.qr_payload` (not a web URL) — see [`provisioning-qr-spec.md`](provisioning-qr-spec.md). Owners can rename later via Settings.
 
 ### List / inventory / claim
 

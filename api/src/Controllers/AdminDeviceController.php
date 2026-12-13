@@ -10,6 +10,7 @@ use Lynx\ColourGroups;
 use Lynx\Config;
 use Lynx\Database;
 use Lynx\DeviceAccess;
+use Lynx\Provisioning;
 use Lynx\Request;
 use Lynx\Response;
 use Lynx\SchemaPatch;
@@ -17,8 +18,8 @@ use Lynx\Uuid;
 use PDO;
 
 /**
- * Admin/operator stubs: USB pre-provision register, issue device token (smoke),
- * and enqueue MQTT-style cmds. Owner enqueue uses the same command helper.
+ * Admin/operator: USB pre-provision register, unregister, claim QR re-issue,
+ * issue device token (smoke), and enqueue MQTT-style cmds.
  */
 final class AdminDeviceController
 {
@@ -31,11 +32,13 @@ final class AdminDeviceController
         self::ensureDb();
         SchemaPatch::ensureDeviceDisplayName();
         SchemaPatch::ensureDeviceType();
+        SchemaPatch::ensureConnectionStatus();
         AuthService::requireUser(['administrator', 'operator']);
         $pdo = Database::pdo();
 
         $stmt = $pdo->query(
-            "SELECT d.id, d.serial, d.device_type, d.display_name, d.status, d.owner_user_id, d.firmware_version,
+            "SELECT d.id, d.serial, d.device_type, d.display_name, d.status, d.connection_status,
+                    d.connection_status_updated_at, d.owner_user_id, d.firmware_version,
                     d.last_seen_at, d.claimed_at, d.created_at, d.hw_revision, d.notes,
                     u.email AS owner_email, u.display_name AS owner_display_name
              FROM devices d
@@ -47,12 +50,18 @@ final class AdminDeviceController
         $rows = $stmt !== false ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
         $devices = [];
         foreach ($rows as $row) {
+            $conn = (string) ($row['connection_status'] ?? 'not_connected');
             $devices[] = [
                 'id' => strtolower((string) $row['id']),
                 'serial' => $row['serial'],
                 'device_type' => $row['device_type'] ?? 'lynx_led',
                 'display_name' => $row['display_name'],
                 'status' => $row['status'],
+                'connection_status' => $conn,
+                'connection_status_label' => Provisioning::connectionStatusLabel($conn),
+                'connection_status_updated_at' => $row['connection_status_updated_at'] !== null
+                    ? (int) $row['connection_status_updated_at']
+                    : null,
                 'owner_user_id' => $row['owner_user_id'],
                 'owner_email' => $row['owner_email'],
                 'owner_display_name' => $row['owner_display_name'],
@@ -65,7 +74,10 @@ final class AdminDeviceController
             ];
         }
 
-        Response::json(['devices' => $devices]);
+        Response::json([
+            'devices' => $devices,
+            'connection_statuses' => Provisioning::CONNECTION_STATUS_LABELS,
+        ]);
     }
 
     /** POST /api/admin/devices/register — Administrator | Operator */
@@ -74,6 +86,7 @@ final class AdminDeviceController
         self::ensureDb();
         SchemaPatch::ensureDeviceDisplayName();
         SchemaPatch::ensureDeviceType();
+        SchemaPatch::ensureConnectionStatus();
         $auth = AuthService::requireUser(['administrator', 'operator']);
         $body = Request::jsonBody();
 
@@ -106,6 +119,21 @@ final class AdminDeviceController
             );
         }
 
+        $displayName = null;
+        if (isset($body['display_name']) && is_string($body['display_name'])) {
+            $displayName = trim($body['display_name']);
+            if ($displayName === '') {
+                $displayName = null;
+            }
+            if ($displayName !== null && strlen($displayName) > 128) {
+                Response::error('invalid_body', 'display_name must be 128 characters or fewer', 400);
+            }
+        }
+        // Default: clear product label + hyphen + last4 serial (e.g. Lynx PoolMan-A3F2).
+        if ($displayName === null) {
+            $displayName = Provisioning::defaultDisplayName($deviceType, $serial);
+        }
+
         $pdo = Database::pdo();
         $check = $pdo->prepare('SELECT id FROM devices WHERE serial = :serial LIMIT 1');
         $check->execute([':serial' => $serial]);
@@ -117,19 +145,19 @@ final class AdminDeviceController
         $deviceId = Uuid::v4();
         $claimSecret = DeviceAuth::mintToken();
         $claimExpires = $now + self::CLAIM_TTL_MS;
-        // Default display name: product token + last 4 of serial (e.g. PoolMan-F8B8).
-        $displayName = self::defaultDisplayName($deviceType, $serial);
+        $qrPayload = Provisioning::claimQrPayload($deviceId, $claimSecret);
+        $qrObject = Provisioning::claimQrObject($deviceId, $claimSecret);
 
         $stmt = $pdo->prepare(
             'INSERT INTO devices
-                (id, serial, device_type, display_name, hw_revision, status, owner_user_id, device_token_hash,
-                 claim_secret_hash, claim_expires_at, claim_used_at, notes,
-                 firmware_version, last_seen_at, claimed_at, created_at, updated_at,
+                (id, serial, device_type, display_name, hw_revision, status, connection_status,
+                 owner_user_id, device_token_hash, claim_secret_hash, claim_expires_at, claim_used_at,
+                 notes, firmware_version, last_seen_at, claimed_at, created_at, updated_at,
                  created_by_user_id)
              VALUES
-                (:id, :serial, :device_type, :display_name, :hw_revision, :status, NULL, NULL,
-                 :claim_secret_hash, :claim_expires_at, NULL, :notes,
-                 NULL, NULL, NULL, :created_at, :updated_at, :created_by_user_id)'
+                (:id, :serial, :device_type, :display_name, :hw_revision, :status, :connection_status,
+                 NULL, NULL, :claim_secret_hash, :claim_expires_at, NULL,
+                 :notes, NULL, NULL, NULL, :created_at, :updated_at, :created_by_user_id)'
         );
         $stmt->execute([
             ':id' => $deviceId,
@@ -138,6 +166,7 @@ final class AdminDeviceController
             ':display_name' => $displayName,
             ':hw_revision' => $hw,
             ':status' => 'pre_provisioned',
+            ':connection_status' => 'not_connected',
             ':claim_secret_hash' => DeviceAuth::hashToken($claimSecret),
             ':claim_expires_at' => $claimExpires,
             ':notes' => $notes,
@@ -166,11 +195,10 @@ final class AdminDeviceController
         Activity::log('device.registered', $auth['user']['id'], $deviceId, [
             'serial' => $serial,
             'device_type' => $deviceType,
+            'display_name' => $displayName,
         ]);
 
         $appBase = rtrim((string) Config::get('app_base', 'https://www.typhooneight.com/lynx_led'), '/');
-        $qrUrl = $appBase . '/claim?d=' . rawurlencode($deviceId)
-            . '&c=' . rawurlencode($claimSecret) . '&v=1';
 
         Response::json([
             'device_id' => $deviceId,
@@ -178,25 +206,101 @@ final class AdminDeviceController
             'device_type' => $deviceType,
             'display_name' => $displayName,
             'status' => 'pre_provisioned',
+            'connection_status' => 'not_connected',
+            'connection_status_label' => Provisioning::connectionStatusLabel('not_connected'),
             'claim' => [
                 'secret' => $claimSecret,
                 'expires_at' => gmdate('c', (int) floor($claimExpires / 1000)),
-                'qr_url' => $qrUrl,
+                // Opaque app-scan payload (NOT a web URL). Encode this into the QR.
+                'qr_payload' => $qrPayload,
+                'qr' => $qrObject,
             ],
             'provisioning_blob' => [
                 'device_id' => $deviceId,
                 'device_type' => $deviceType,
-                'claim_secret' => $claimSecret,
-                'api_base' => $appBase,
+                'serial' => $serial,
                 'name' => $displayName,
+                'display_name' => $displayName,
+                'claim_secret' => $claimSecret,
+                'qr_payload' => $qrPayload,
+                'api_base' => $appBase,
             ],
         ], 201);
     }
 
     /**
+     * DELETE /api/admin/devices/{device_id}
+     * Also POST /api/admin/devices/{device_id}/unregister
+     * Remove device registration from Ace Host (frees serial for re-register).
+     */
+    public static function unregister(): void
+    {
+        self::ensureDb();
+        SchemaPatch::ensureDeviceDisplayName();
+        SchemaPatch::ensureDeviceType();
+        SchemaPatch::ensureConnectionStatus();
+        $auth = AuthService::requireUser(['administrator', 'operator']);
+        $deviceId = self::routeDeviceId();
+
+        $pdo = Database::pdo();
+        $stmt = $pdo->prepare(
+            'SELECT id, serial, device_type, display_name, status, owner_user_id
+             FROM devices WHERE id = :id LIMIT 1'
+        );
+        $stmt->execute([':id' => $deviceId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row === false) {
+            Response::error('not_found', 'Device not found', 404);
+        }
+
+        $now = self::nowMs();
+        $pdo->beginTransaction();
+        try {
+            // ota_targets.device_id is ON DELETE RESTRICT — clear pins first.
+            $pdo->prepare(
+                'DELETE FROM ota_targets WHERE device_id = :device_id'
+            )->execute([':device_id' => $deviceId]);
+
+            $pdo->prepare(
+                'UPDATE activity_log SET device_id = NULL WHERE device_id = :device_id'
+            )->execute([':device_id' => $deviceId]);
+
+            $del = $pdo->prepare('DELETE FROM devices WHERE id = :id');
+            $del->execute([':id' => $deviceId]);
+            if ($del->rowCount() < 1) {
+                $pdo->rollBack();
+                Response::error('not_found', 'Device not found', 404);
+            }
+
+            Activity::log('device.unregistered', $auth['user']['id'], null, [
+                'device_id' => $deviceId,
+                'serial' => $row['serial'],
+                'device_type' => $row['device_type'] ?? 'lynx_led',
+                'previous_status' => $row['status'],
+                'previous_owner_user_id' => $row['owner_user_id'],
+                'at' => $now,
+            ]);
+
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        Response::json([
+            'ok' => true,
+            'unregistered' => true,
+            'device_id' => $deviceId,
+            'serial' => $row['serial'],
+        ]);
+    }
+
+    /**
      * POST /api/admin/devices/{device_id}/reissue-claim
-     * Rotate claim secret for a pre_provisioned device and return a fresh claim QR URL once.
-     * Plaintext secret is never stored; previous claim links become invalid immediately.
+     * Rotate claim secret for a pre_provisioned device and return a fresh opaque claim QR once.
+     * Plaintext secret is never stored; previous claim payloads become invalid immediately.
      */
     public static function reissueClaim(): void
     {
@@ -228,6 +332,8 @@ final class AdminDeviceController
         $now = self::nowMs();
         $claimSecret = DeviceAuth::mintToken();
         $claimExpires = $now + self::CLAIM_TTL_MS;
+        $qrPayload = Provisioning::claimQrPayload($deviceId, $claimSecret);
+        $qrObject = Provisioning::claimQrObject($deviceId, $claimSecret);
 
         $upd = $pdo->prepare(
             'UPDATE devices
@@ -252,10 +358,6 @@ final class AdminDeviceController
             'serial' => $row['serial'],
         ]);
 
-        $appBase = rtrim((string) Config::get('app_base', 'https://www.typhooneight.com/lynx_led'), '/');
-        $qrUrl = $appBase . '/claim?d=' . rawurlencode($deviceId)
-            . '&c=' . rawurlencode($claimSecret) . '&v=1';
-
         Response::json([
             'device_id' => $deviceId,
             'serial' => $row['serial'],
@@ -263,7 +365,8 @@ final class AdminDeviceController
             'claim' => [
                 'secret' => $claimSecret,
                 'expires_at' => gmdate('c', (int) floor($claimExpires / 1000)),
-                'qr_url' => $qrUrl,
+                'qr_payload' => $qrPayload,
+                'qr' => $qrObject,
             ],
         ]);
     }
@@ -526,25 +629,6 @@ final class AdminDeviceController
             $out .= $alphabet[ord($bytes[$i]) % 32];
         }
         return 'LYNX-' . $out;
-    }
-
-    /**
-     * Default device display name: clean product token + last 4 of serial.
-     * Matches firmware LYNX_PRODUCT_NAME / iOS DeviceProduct.nameToken
-     * (e.g. lynx_poolman → PoolMan-F8B8).
-     */
-    private static function defaultDisplayName(string $deviceType, string $serial): string
-    {
-        $token = match ($deviceType) {
-            'lynx_poolman' => 'PoolMan',
-            'lynx_led' => 'LED',
-            default => 'Lynx',
-        };
-        $serial = strtoupper(trim($serial));
-        if (strlen($serial) < 4) {
-            return $token;
-        }
-        return $token . '-' . substr($serial, -4);
     }
 
     private static function nowMs(): int
