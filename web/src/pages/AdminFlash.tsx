@@ -21,6 +21,7 @@ import {
   isEsp32ChipDefaults,
   NODEMCU_FLASH_DEFAULTS,
   parseFlashOffset,
+  preserveEsp32ImageFlashParams,
   type FlashDefaults,
   type FlashPart,
   type FlashPhase,
@@ -65,7 +66,7 @@ function toFlashDefaults(api: FirmwareFlashDefaults | null | undefined): Partial
   const size = api.flash_size
   const fallbackOffset = isEsp32ChipDefaults(api.chip) ? 0x10000 : 0x0
   const offset = parseFlashOffset(api.flash_offset, fallbackOffset)
-  return {
+  const mapped: Partial<FlashDefaults> = {
     flashMode:
       mode === 'dio' || mode === 'dout' || mode === 'qio' || mode === 'qout' || mode === 'keep'
         ? mode
@@ -87,6 +88,11 @@ function toFlashDefaults(api: FirmwareFlashDefaults | null | undefined): Partial
     flashOffset: offset,
     baudrate: typeof api.baudrate === 'number' ? api.baudrate : undefined,
   }
+  // Prebuilt ESP32 release images: never let catalog/release "qio" rewrite the bootloader.
+  if (isEsp32ChipDefaults(api.chip) || api.flash_layout === 'esp32-multipart') {
+    return preserveEsp32ImageFlashParams(mapped)
+  }
+  return mapped
 }
 
 function usesEsp32Multipart(api: FirmwareFlashDefaults | null | undefined, deviceType: string): boolean {
@@ -400,31 +406,11 @@ export default function AdminFlash() {
     }
     return {
       parts,
-      defaults: {
-        flashMode:
-          map.flash_mode === 'dio' ||
-          map.flash_mode === 'dout' ||
-          map.flash_mode === 'qio' ||
-          map.flash_mode === 'qout'
-            ? map.flash_mode
-            : undefined,
-        flashFreq:
-          map.flash_freq === '40m' ||
-          map.flash_freq === '26m' ||
-          map.flash_freq === '20m' ||
-          map.flash_freq === '80m'
-            ? map.flash_freq
-            : undefined,
-        flashSize:
-          map.flash_size === '16MB' ||
-          map.flash_size === '8MB' ||
-          map.flash_size === '4MB' ||
-          map.flash_size === '2MB' ||
-          map.flash_size === '1MB'
-            ? map.flash_size
-            : undefined,
+      // Always keep image flash params for ESP32 multipart — flash_parts.json may still
+      // advertise qio from PlatformIO board settings even though the .bin headers are DIO.
+      defaults: preserveEsp32ImageFlashParams({
         baudrate: typeof map.baudrate === 'number' ? map.baudrate : undefined,
-      },
+      }),
     }
   }
 
@@ -500,14 +486,20 @@ export default function AdminFlash() {
     try {
       const multipart = usesEsp32Multipart(flashDefaults, deviceType)
       const baseDefaults = multipart ? ESP32S3_FLASH_DEFAULTS : NODEMCU_FLASH_DEFAULTS
-      const mergedDefaults = { ...baseDefaults, ...toFlashDefaults(flashDefaults) }
+      let mergedDefaults: FlashDefaults = {
+        ...baseDefaults,
+        ...toFlashDefaults(flashDefaults),
+      }
 
       let parts: FlashPart[] | undefined
       let firmware: Uint8Array | undefined
       if (multipart) {
         const loaded = await loadEsp32FlashParts()
         parts = loaded.parts
-        Object.assign(mergedDefaults, loaded.defaults)
+        mergedDefaults = {
+          ...mergedDefaults,
+          ...preserveEsp32ImageFlashParams(loaded.defaults),
+        }
       } else {
         firmware = await loadSingleFirmware()
         if (firmware.byteLength < 1024) {
@@ -618,8 +610,9 @@ export default function AdminFlash() {
         <code>esptool-js</code>). Chrome or Edge on HTTPS only — Safari is not supported.
         Choose a <code>device_type</code> to pull the matching GitHub firmware repo.
         ESP32-S3 (PoolMan) uses a <strong>multi-part</strong> write (bootloader + partitions +
-        boot_app0 + app @ <code>0x10000</code>) — same layout as PlatformIO. Never flash the OTA
-        app <code>.bin</code> alone at <code>0x0</code>.
+        boot_app0 + app @ <code>0x10000</code>) — same layout as PlatformIO. Flash
+        mode/freq/size stay <code>keep</code> so the bootloader header is not rewritten.
+        Never flash the OTA app <code>.bin</code> alone at <code>0x0</code>.
       </p>
 
       {!support.supported ? (
