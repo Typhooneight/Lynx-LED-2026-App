@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   listInventory,
+  productNameToken,
   reissueClaim,
   unregisterDevice,
+  type DeviceTypeCatalogEntry,
   type InventoryDevice,
 } from '../api/devices'
 
@@ -43,8 +45,18 @@ function QrDownloadIcon() {
   )
 }
 
+function typeLabel(d: InventoryDevice, catalog: DeviceTypeCatalogEntry[]): string {
+  if (d.device_type_label?.trim()) return d.device_type_label.trim()
+  const key = (d.device_type ?? '').toLowerCase()
+  const hit = catalog.find((c) => c.device_type === key)
+  if (hit) return hit.label
+  return productNameToken(d.device_type) || d.device_type || '—'
+}
+
 export default function AdminInventory() {
   const [devices, setDevices] = useState<InventoryDevice[]>([])
+  const [catalog, setCatalog] = useState<DeviceTypeCatalogEntry[]>([])
+  const [typeFilter, setTypeFilter] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -53,20 +65,42 @@ export default function AdminInventory() {
 
   useEffect(() => {
     let cancelled = false
-    void listInventory().then((res) => {
+    setLoading(true)
+    void listInventory(typeFilter || null).then((res) => {
       if (cancelled) return
       setLoading(false)
       if (res.error) {
         setError(res.message ?? res.error)
         setDevices([])
+        setCatalog(res.device_types ?? [])
         return
       }
+      setError(null)
       setDevices(res.devices)
+      setCatalog(res.device_types ?? [])
     })
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [typeFilter])
+
+  const filterOptions = useMemo(() => {
+    const rows = [...catalog]
+    const seen = new Set(rows.map((c) => c.device_type))
+    for (const d of devices) {
+      const t = (d.device_type ?? '').toLowerCase()
+      if (t && !seen.has(t)) {
+        seen.add(t)
+        rows.push({
+          device_type: t,
+          label: typeLabel(d, rows),
+          builtin: false,
+          raw_state: t !== 'lynx_led',
+        })
+      }
+    }
+    return rows
+  }, [catalog, devices])
 
   async function onDownloadClaimQr(device: InventoryDevice) {
     setError(null)
@@ -124,17 +158,40 @@ export default function AdminInventory() {
     <section className="page">
       <h1>Field inventory</h1>
       <p className="lede">
-        Devices with status, serial, connection, and owner. Pre-provisioned rows can download a
-        fresh opaque claim QR (rotates the claim secret). Unregister removes the backend
-        registration.
+        Devices with product type, status, serial, connection, and owner. Filter by{' '}
+        <code>device_type</code> for Lynx LED, PoolMan, or any catalog product. Pre-provisioned
+        rows can download a fresh opaque claim QR (rotates the claim secret). Unregister removes
+        the backend registration.
       </p>
+
+      <div className="inventory-filters">
+        <label className="inventory-filter">
+          <span>Product type</span>
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            aria-label="Filter inventory by device type"
+          >
+            <option value="">All types</option>
+            {filterOptions.map((c) => (
+              <option key={c.device_type} value={c.device_type}>
+                {c.label} ({c.device_type})
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
 
       {loading ? <p className="muted-note">Loading…</p> : null}
       {error ? <p className="form-error">{error}</p> : null}
       {status ? <p className="status-line">{status}</p> : null}
 
       {!loading && !error && devices.length === 0 ? (
-        <p className="muted-note">No devices registered yet.</p>
+        <p className="muted-note">
+          {typeFilter
+            ? `No devices registered for ${typeFilter}.`
+            : 'No devices registered yet.'}
+        </p>
       ) : null}
 
       {devices.length > 0 ? (
@@ -143,6 +200,7 @@ export default function AdminInventory() {
             <thead>
               <tr>
                 <th>Serial</th>
+                <th>Type</th>
                 <th>Name</th>
                 <th>Status</th>
                 <th>Connection</th>
@@ -157,6 +215,11 @@ export default function AdminInventory() {
                 <tr key={d.id}>
                   <td>
                     <code>{d.serial}</code>
+                  </td>
+                  <td>
+                    <span className="inventory-type" title={d.device_type ?? undefined}>
+                      {typeLabel(d, catalog)}
+                    </span>
                   </td>
                   <td>{d.display_name ?? '—'}</td>
                   <td>
