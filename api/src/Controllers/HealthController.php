@@ -24,7 +24,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.19.1-default-display-name',
+            'version' => '0.19.2-usb-flash-keep',
             'app_base' => Config::get('app_base'),
             'db' => [
                 'name_set' => $dbName !== '',

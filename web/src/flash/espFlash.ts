@@ -25,13 +25,32 @@ export const NODEMCU_FLASH_DEFAULTS: FlashDefaults = {
   baudrate: 115200,
 }
 
-/** ESP32-S3 PoolMan — app lives at 0x10000; USB flash must send bootloader+table+otadata+app. */
+/**
+ * ESP32-S3 PoolMan — app lives at 0x10000; USB flash must send bootloader+table+otadata+app.
+ *
+ * Use flashMode/flashFreq/flashSize = `keep` so esptool-js does NOT rewrite the bootloader
+ * image header. PoolMan release bins are built with DIO+80m+16MB in the header (even when
+ * platformio.ini says board_build.flash_mode=qio / qio_opi). Forcing `qio` here rewrote
+ * byte 2 DIO→QIO and left the TFT black/white after a "successful" web flash.
+ */
 export const ESP32S3_FLASH_DEFAULTS: FlashDefaults = {
-  flashMode: 'qio',
-  flashFreq: '80m',
-  flashSize: '16MB',
+  flashMode: 'keep',
+  flashFreq: 'keep',
+  flashSize: 'keep',
   flashOffset: 0x10000,
   baudrate: 115200,
+}
+
+/** Force keep for prebuilt ESP32 release images (never patch bootloader flash params). */
+export function preserveEsp32ImageFlashParams(
+  defaults: Partial<FlashDefaults>,
+): Partial<FlashDefaults> {
+  return {
+    ...defaults,
+    flashMode: 'keep',
+    flashFreq: 'keep',
+    flashSize: 'keep',
+  }
 }
 
 /** Standard Arduino-ESP32 / PlatformIO upload layout for ESP32-S3. */

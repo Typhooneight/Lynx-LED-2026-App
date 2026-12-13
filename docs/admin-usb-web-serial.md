@@ -56,12 +56,14 @@ Most NodeMCU boards auto-enter the bootloader via **DTR/RTS**. If connect stalls
 |---------|--------|
 | Chip | ESP32-S3 |
 | Board | `esp32-s3-devkitc-1` |
-| Flash mode | `qio` |
-| Flash frequency | `80m` |
-| Flash size | `16MB` |
+| Flash mode | `keep` (do **not** rewrite bootloader header) |
+| Flash frequency | `keep` |
+| Flash size | `keep` |
 | Connect baud | `115200` |
 
-This matches PlatformIO `pio run -t upload`. **Do not** write the OTA app `.bin` alone at `0x0` — that overwrites the bootloader and bricks the boot path.
+Release `.bin` headers are **DIO / 80m / 16MB** (even though `platformio.ini` sets `board_build.flash_mode=qio` for `qio_opi` PSRAM). Web Serial must pass `keep` so `esptool-js` does not patch bootloader byte 2 from DIO→QIO — that left PoolMan TFTs black/white after a “successful” flash.
+
+This matches PlatformIO `pio run -t upload` layout. **Do not** write the OTA app `.bin` alone at `0x0` — that overwrites the bootloader and bricks the boot path.
 
 USB-CDC boards usually auto-reset. If connect stalls: hold **BOOT**, tap **RESET**, retry.
 

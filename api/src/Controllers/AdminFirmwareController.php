@@ -349,18 +349,36 @@ final class AdminFirmwareController
             );
         }
 
+        // Prefer keep so clients never rewrite bootloader headers; release flash_parts.json
+        // historically advertised qio even though built images use DIO in the ESP image header.
+        $mode = (string) ($flashDefaults['flash_mode'] ?? 'keep');
+        $freq = (string) ($flashDefaults['flash_freq'] ?? 'keep');
+        $size = (string) ($flashDefaults['flash_size'] ?? 'keep');
+        if ($mode === '' || strcasecmp($mode, 'qio') === 0) {
+            $mode = 'keep';
+        }
+        if ($freq === '') {
+            $freq = 'keep';
+        }
+        if ($size === '') {
+            $size = 'keep';
+        }
+
         Response::json([
             'ok' => true,
             'device_type' => $deviceType,
             'tag' => $tag,
             'chip' => (string) ($partsDoc['chip'] ?? $flashDefaults['chip'] ?? 'ESP32-S3'),
-            'flash_mode' => (string) ($partsDoc['flash_mode'] ?? $flashDefaults['flash_mode'] ?? 'qio'),
-            'flash_freq' => (string) ($partsDoc['flash_freq'] ?? $flashDefaults['flash_freq'] ?? '80m'),
-            'flash_size' => (string) ($partsDoc['flash_size'] ?? $flashDefaults['flash_size'] ?? '16MB'),
+            'flash_mode' => $mode,
+            'flash_freq' => $freq,
+            'flash_size' => $size,
             'baudrate' => (int) ($partsDoc['baudrate'] ?? $flashDefaults['baudrate'] ?? 115200),
             'flash_layout' => 'esp32-multipart',
             'parts' => $resolved,
             'source' => isset($assets['flash_parts.json']) ? 'release' : 'synthesized',
+            'note' =>
+                'flash_mode/freq/size are keep — do not patch prebuilt bootloader headers '
+                . '(PoolMan release bins are DIO in the image header).',
         ]);
     }
 

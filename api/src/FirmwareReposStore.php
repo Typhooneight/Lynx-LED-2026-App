@@ -384,9 +384,10 @@ final class FirmwareReposStore
             return [
                 'chip' => 'ESP32-S3',
                 'board' => 'esp32-s3-devkitc-1',
-                'flash_mode' => 'qio',
-                'flash_freq' => '80m',
-                'flash_size' => '16MB',
+                // keep = do not rewrite bootloader header (release images are DIO@80m/16MB).
+                'flash_mode' => 'keep',
+                'flash_freq' => 'keep',
+                'flash_size' => 'keep',
                 // App image offset (PlatformIO firmware.bin). USB flash uses multipart.
                 'flash_offset' => '0x10000',
                 'flash_layout' => 'esp32-multipart',
@@ -395,6 +396,8 @@ final class FirmwareReposStore
                 'boot_note' =>
                     'ESP32-S3 USB flash writes bootloader@0x0 + partitions@0x8000 + '
                     . 'boot_app0@0xe000 + app@0x10000 (same as PlatformIO). '
+                    . 'Flash mode/freq/size stay "keep" so esptool-js does not patch the '
+                    . 'bootloader header (forcing qio bricked PoolMan TFT to black/white). '
                     . 'Do not flash the OTA app .bin alone at 0x0 — that bricks the boot path. '
                     . 'If connect stalls, hold BOOT and tap RESET, then retry.',
                 'parts' => [
