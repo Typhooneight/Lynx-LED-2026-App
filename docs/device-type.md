@@ -74,9 +74,17 @@ Claim returns `provisioning.mode = "bluetooth"` (BLE Wi‑Fi handoff on ESP32+).
 |-----|------------|
 | `set_levels`, `recall_preset`, `set_master`, `set_power`, `set_fade`, `set_colour_cycle` | All (LED surface) |
 | `ota_nudge`, `ping` | All |
-| `set_pump`, `set_solar`, `set_light`, `set_name`, `set_location` | `lynx_poolman` only |
+| `set_pump`, `set_solar`, `set_light`, `set_name`, `set_location`, `set_timezone` | `lynx_poolman` only |
 
 Unknown op → `400 invalid_op`. New product-specific ops are added in `DeviceTypes` when firmware lands.
+
+`set_timezone` payload (opaque enqueue; firmware interprets):
+
+```json
+{ "op": "set_timezone", "payload": { "timezone": "Australia/Sydney" } }
+```
+
+Firmware also accepts alias field `tz`. IANA zone string is stored in NVS and applied with DST via POSIX TZ.
 
 ### State readback
 

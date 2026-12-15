@@ -65,6 +65,7 @@ final class DeviceTypes
                 'set_light',
                 'set_name',
                 'set_location',
+                'set_timezone',
             ],
             'raw_state' => true,
         ],

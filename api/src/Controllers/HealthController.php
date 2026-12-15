@@ -25,7 +25,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.23.0-auto-ota',
+            'version' => '0.24.0-set-timezone',
             'app_base' => Config::get('app_base'),
             'device_types' => DeviceTypes::catalog(),
             'db' => [
