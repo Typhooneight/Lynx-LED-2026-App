@@ -164,26 +164,36 @@ The system sheet asking for `appleid@…` password is **Settings → Apple ID** 
 
 ### C2. Google Sign-In (native)
 
-Web Google OAuth already uses the **Web application** client. Native iOS needs a separate **iOS** OAuth client in the same Google Cloud project.
+Web Google OAuth already uses the **Web application** client. Native iOS needs a separate **iOS** OAuth client in the **same Google Cloud project** as that web client.
 
-1. [Google Cloud Console](https://console.cloud.google.com/) → **APIs & Services → Credentials → Create credentials → OAuth client ID**
+**Same-project rule (required):** `GIDClientID` (iOS) and `GIDServerClientID` (web / audience) must share the same GCP project number (the digits before the first `-` in the client ID). Mixing clients from different projects fails in the Google SDK with:
+
+`invalid_audience: The audience client and the client need to be in the same project.`
+
+1. [Google Cloud Console](https://console.cloud.google.com/) → open the project that owns the **Web** client used for Ace Host (or the project that owns the existing iOS client — they must become the same).
+2. **APIs & Services → Credentials → Create credentials → OAuth client ID**
    - Application type: **iOS**
    - Name: `Lynx Devices iOS`
    - Bundle ID: **`com.typhooneight.lynxdevices`** (exact)
-2. Copy the **iOS Client ID** (`….apps.googleusercontent.com`).
-3. Reversed client ID URL scheme (for Info.plist / `project.yml`):
+3. Copy the **iOS Client ID** (`….apps.googleusercontent.com`).
+4. Reversed client ID URL scheme (for Info.plist / `project.yml`):
    - From `906342917965-xxxxx.apps.googleusercontent.com`
    - Scheme = `com.googleusercontent.apps.906342917965-xxxxx`
-4. In the Lynx Devices iOS repo:
-   - Set `GIDClientID` in `LynxDevices/Info.plist` (and `project.yml`) to the **iOS** client ID
-   - Keep `GIDServerClientID` as the existing **Web** client ID (so `id_token` `aud` matches Ace Host `oauth.google.client_id`)
+5. In the Lynx Devices iOS repo:
+   - Set `GIDClientID` to the **iOS** client ID
+   - Set `GIDServerClientID` to a **Web** client ID from the **same** project (audience)
    - Ensure `CFBundleURLSchemes` includes the reversed iOS client ID
-5. Ace Host `config.local.php` — optional but recommended inside `oauth.google`:
+6. Ace Host `config.local.php` — inside `oauth.google` (surgical edit; do **not** replace the whole file):
    ```php
+   // Preferred: Ace Host web client_id == iOS GIDServerClientID (same project).
+   // 'client_id' => '….apps.googleusercontent.com',  // that web client
+   // 'client_secret' => '…',                         // secret for that same web client
    'ios_client_id' => 'YOUR_IOS_CLIENT_ID.apps.googleusercontent.com',
+   // If Ace Host must keep a different web client_id for browser OAuth, also accept the
+   // iOS serverClientID audience:
+   // 'native_client_ids' => ['SAME_PROJECT_WEB_CLIENT_ID.apps.googleusercontent.com'],
    ```
-   Not required when the app sets `serverClientID` to the web client (preferred). Leave existing `client_id` / `client_secret` alone.
-6. iOS app calls:
+7. iOS app calls:
    `POST /lynxdevices/api/auth/oauth/google/native`  
    Body: `{ "id_token": "<JWT>", "email": optional, "display_name": optional }`  
    Response: `{ "token", "user" }` (same shape as email login).
