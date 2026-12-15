@@ -2,6 +2,7 @@ import { NavLink, Route, Routes } from 'react-router-dom'
 import './App.css'
 import { useAuth } from './auth/AuthContext'
 import { isStaff } from './auth/api'
+import BrandLogo from './components/BrandLogo'
 import HomeownerControlGate from './components/HomeownerControlGate'
 import RequireAuth from './components/RequireAuth'
 import { HOMEOWNER_WEB_CONTROL } from './config/features'
@@ -28,8 +29,12 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <NavLink to="/" className="brand">
-          Lynx Devices
+        <NavLink to="/" className="brand" aria-label="Lynx Devices home">
+          <BrandLogo className="brand-logo brand-logo-nav" />
+          <span className="brand-text">
+            Lynx Devices
+            <span className="brand-sub">Admin</span>
+          </span>
         </NavLink>
         <nav className="nav" aria-label="Primary">
           {HOMEOWNER_WEB_CONTROL ? (

@@ -12,6 +12,8 @@ import {
   type OtaAutoPolicy,
   type OtaTarget,
 } from '../api/devices'
+import { deviceFamilyVisual } from '../brand/assets'
+import DeviceTypeBadge from '../components/DeviceTypeBadge'
 
 function fmtTs(ms: number | null | undefined): string {
   if (!ms) return '—'
@@ -72,7 +74,8 @@ function TargetCard({
       <p className="muted-note">
         {target.device_type ? (
           <>
-            Type <code>{target.device_type}</code> ·{' '}
+            <DeviceTypeBadge deviceType={target.device_type} /> ·{' '}
+            <code>{target.device_type}</code> ·{' '}
           </>
         ) : null}
         {target.device_serial ?? target.device_id ?? 'fleet'}
@@ -320,6 +323,7 @@ export default function AdminOta() {
     new Set([
       'lynx_led',
       'lynx_poolman',
+      'lynx_green_thumb',
       ...devices.map((d) => d.device_type).filter(Boolean) as string[],
     ]),
   )
@@ -329,8 +333,9 @@ export default function AdminOta() {
       <h1>OTA</h1>
       <p className="lede">
         Devices auto-check <code>GET /api/device/ota/check</code> and OTA from each product’s
-        GitHub Releases (HTTPS + sha256). Use this page to <strong>hold</strong> updates or{' '}
-        <strong>force-pin</strong> a version. Routine updates do not need a nudge.
+        GitHub Releases (HTTPS + sha256) — PoolMan, Green Thumb, LED DRIVER, and any catalog type.
+        Use this page to <strong>hold</strong> updates or <strong>force-pin</strong> a version.
+        Routine updates do not need a nudge.
       </p>
 
       {loading ? <p className="muted-note">Loading…</p> : null}
@@ -432,7 +437,7 @@ export default function AdminOta() {
             <select value={deviceType} onChange={(e) => setDeviceType(e.target.value)}>
               {deviceTypes.map((t) => (
                 <option key={t} value={t}>
-                  {t}
+                  {deviceFamilyVisual(t).productName} ({t})
                 </option>
               ))}
             </select>

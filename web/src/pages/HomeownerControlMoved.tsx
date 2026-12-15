@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom'
+import { BRAND_ASSETS } from '../brand/assets'
 import { useAuth } from '../auth/AuthContext'
 import { isStaff } from '../auth/api'
+import BrandLogo from '../components/BrandLogo'
 
 type Props = {
   /** Short name of the gated surface (e.g. Levels, Claim). */
@@ -17,6 +19,15 @@ export default function HomeownerControlMoved({ surface }: Props) {
 
   return (
     <section className="page">
+      <div className="brand-empty-state" style={{ borderTop: 'none', paddingTop: 0 }}>
+        <BrandLogo className="brand-logo brand-logo-admin" />
+        <img
+          className="brand-empty-art"
+          src={BRAND_ASSETS.supportEmpty}
+          alt=""
+          decoding="async"
+        />
+      </div>
       <h1>Use the Lynx Devices app</h1>
       <p className="lede">
         {surface ? (
@@ -25,7 +36,8 @@ export default function HomeownerControlMoved({ surface }: Props) {
           <>Homeowner device control on the web portal is retired.</>
         )}{' '}
         Live control, home tiles, claim, and sharing live in the native Lynx Devices
-        iPhone app. This site is for platform administration only.
+        iPhone app. This site is for platform administration only (PoolMan, Green Thumb, LED
+        DRIVER fleet tools).
       </p>
       <div className="stub-panel">
         {staff ? (

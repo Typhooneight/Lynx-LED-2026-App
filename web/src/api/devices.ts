@@ -194,12 +194,30 @@ async function parseJson<T>(res: Response): Promise<T & { error?: string; messag
 
 /** Clean product token for default display names (matches firmware / iOS). */
 export function productNameToken(deviceType?: string | null): string {
-  switch ((deviceType ?? '').toLowerCase()) {
+  const key = (deviceType ?? '').toLowerCase()
+  switch (key) {
     case 'lynx_poolman':
+    case 'lynx_pool':
       return 'PoolMan'
+    case 'lynx_green_thumb':
+    case 'lynx_greenthumb':
+    case 'lynx_garden':
+    case 'lynx_watering':
+    case 'lynx_garden_water':
+      return 'GreenThumb'
     case 'lynx_led':
       return 'LED'
     default:
+      if (key.includes('pool')) return 'PoolMan'
+      if (
+        key.includes('garden') ||
+        key.includes('water') ||
+        key.includes('green') ||
+        key.includes('automation')
+      ) {
+        return 'GreenThumb'
+      }
+      if (key.includes('led')) return 'LED'
       return 'Lynx'
   }
 }

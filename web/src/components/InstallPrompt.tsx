@@ -75,9 +75,9 @@ export default function InstallPrompt() {
   if (!visible || platform === 'standalone') return null
 
   return (
-    <aside className="install-prompt" role="region" aria-label="Install Lynx LED">
+    <aside className="install-prompt" role="region" aria-label="Install Lynx Devices Admin">
       <div className="install-prompt-body">
-        <strong className="install-prompt-title">Add Lynx LED to your home screen</strong>
+        <strong className="install-prompt-title">Add Lynx Devices Admin to your home screen</strong>
         {platform === 'ios' && (
           <p className="install-prompt-copy">
             In Safari, tap Share, then <em>Add to Home Screen</em>.
@@ -93,7 +93,7 @@ export default function InstallPrompt() {
         {platform === 'desktop' && (
           <p className="install-prompt-copy">
             {deferred
-              ? 'Install Lynx LED as an app for quicker access.'
+              ? 'Install Lynx Devices Admin as an app for quicker access.'
               : 'On a phone, open this site in Safari or Chrome to add it to your home screen.'}
           </p>
         )}

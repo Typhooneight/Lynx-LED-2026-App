@@ -7,6 +7,8 @@ import {
   type DeviceTypeCatalogEntry,
   type InventoryDevice,
 } from '../api/devices'
+import { BRAND_ASSETS, productDisplayName } from '../brand/assets'
+import DeviceTypeBadge from '../components/DeviceTypeBadge'
 
 function fmtTs(ms: number | null | undefined): string {
   if (!ms) return '—'
@@ -50,7 +52,7 @@ function typeLabel(d: InventoryDevice, catalog: DeviceTypeCatalogEntry[]): strin
   const key = (d.device_type ?? '').toLowerCase()
   const hit = catalog.find((c) => c.device_type === key)
   if (hit) return hit.label
-  return productNameToken(d.device_type) || d.device_type || '—'
+  return productDisplayName(d.device_type) || productNameToken(d.device_type) || d.device_type || '—'
 }
 
 export default function AdminInventory() {
@@ -117,7 +119,7 @@ export default function AdminInventory() {
         errorCorrectionLevel: 'M',
         margin: 2,
         width: 512,
-        color: { dark: '#0b1a12', light: '#ffffff' },
+        color: { dark: '#000000', light: '#ffffff' },
       })
       const safeSerial = device.serial.replace(/[^A-Z0-9-]+/gi, '_')
       downloadDataUrl(dataUrl, `lynx-claim-${safeSerial}.png`)
@@ -159,9 +161,9 @@ export default function AdminInventory() {
       <h1>Field inventory</h1>
       <p className="lede">
         Devices with product type, status, serial, connection, and owner. Filter by{' '}
-        <code>device_type</code> for Lynx LED, PoolMan, or any catalog product. Pre-provisioned
-        rows can download a fresh opaque claim QR (rotates the claim secret). Unregister removes
-        the backend registration.
+        <code>device_type</code> for Lynx PoolMan, Lynx Green Thumb, Lynx LED DRIVER, or any
+        catalog product. Pre-provisioned rows can download a fresh opaque claim QR (rotates the
+        claim secret). Unregister removes the backend registration.
       </p>
 
       <div className="inventory-filters">
@@ -187,11 +189,19 @@ export default function AdminInventory() {
       {status ? <p className="status-line">{status}</p> : null}
 
       {!loading && !error && devices.length === 0 ? (
-        <p className="muted-note">
-          {typeFilter
-            ? `No devices registered for ${typeFilter}.`
-            : 'No devices registered yet.'}
-        </p>
+        <div className="brand-empty-state">
+          <img
+            className="brand-empty-art"
+            src={BRAND_ASSETS.supportEmpty}
+            alt=""
+            decoding="async"
+          />
+          <p className="muted-note">
+            {typeFilter
+              ? `No devices registered for ${typeFilter}.`
+              : 'No devices registered yet. Flash or register PoolMan, Green Thumb, or LED DRIVER hardware to populate inventory.'}
+          </p>
+        </div>
       ) : null}
 
       {devices.length > 0 ? (
@@ -217,9 +227,11 @@ export default function AdminInventory() {
                     <code>{d.serial}</code>
                   </td>
                   <td>
-                    <span className="inventory-type" title={d.device_type ?? undefined}>
-                      {typeLabel(d, catalog)}
-                    </span>
+                    <DeviceTypeBadge
+                      deviceType={d.device_type}
+                      label={typeLabel(d, catalog)}
+                      className="device-type-badge inventory-type"
+                    />
                   </td>
                   <td>{d.display_name ?? '—'}</td>
                   <td>

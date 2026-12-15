@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import BrandLogo from '../components/BrandLogo'
 
 export default function Register() {
   const { user, loading, register } = useAuth()
@@ -33,11 +34,15 @@ export default function Register() {
   }
 
   return (
-    <section className="page auth-page">
+    <section className="page auth-page auth-page-branded">
+      <div className="auth-brand-hero">
+        <BrandLogo className="brand-logo brand-logo-auth" />
+      </div>
       <h1>Create account</h1>
       <p className="lede">
-        Platform accounts for this admin portal. Homeowner device control is in the Lynx
-        Devices iPhone app. Bootstrap admin is seeded separately.
+        Platform accounts for this Lynx Devices admin portal (PoolMan, Green Thumb, LED DRIVER).
+        Homeowner device control is in the Lynx Devices iPhone app. Bootstrap admin is seeded
+        separately.
       </p>
       <form className="auth-form" onSubmit={onSubmit}>
         <label>

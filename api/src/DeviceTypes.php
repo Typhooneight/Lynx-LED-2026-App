@@ -15,6 +15,8 @@ final class DeviceTypes
 {
     public const LED = 'lynx_led';
     public const POOLMAN = 'lynx_poolman';
+    /** Garden watering / Lynx Automation product (Green Thumb). */
+    public const GREEN_THUMB = 'lynx_green_thumb';
 
     /** Default when clients omit device_type. */
     public const DEFAULT = self::LED;
@@ -49,7 +51,7 @@ final class DeviceTypes
      */
     private const BUILTINS = [
         self::LED => [
-            'label' => 'Lynx LED',
+            'label' => 'Lynx LED DRIVER',
             'serial_prefix' => 'LYNX-',
             'ops' => [],
             'raw_state' => false,
@@ -66,8 +68,17 @@ final class DeviceTypes
             ],
             'raw_state' => true,
         ],
-        // Reserved product keys (register once a firmware repo is added):
-        // lynx_garden / lynx_watering — automated garden watering
+        self::GREEN_THUMB => [
+            'label' => 'Lynx Green Thumb',
+            'serial_prefix' => 'GTHB-',
+            'ops' => [
+                'set_name',
+                'set_location',
+            ],
+            'raw_state' => true,
+        ],
+        // Alias / future keys join via firmware catalog:
+        // lynx_garden / lynx_watering — same Automation / Green Thumb family
         // lynx_pool — additional pool controllers beyond PoolMan
     ];
 
