@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { BRAND_ASSETS } from '../brand/assets'
 import { useAuth } from '../auth/AuthContext'
 import { isStaff } from '../auth/api'
+import BrandLogo from '../components/BrandLogo'
+import ProductFamilyStrip from '../components/ProductFamilyStrip'
 import { HOMEOWNER_WEB_CONTROL } from '../config/features'
 import { API_ROOT, PUBLIC_BASE } from '../config/paths'
 
@@ -35,13 +38,27 @@ export default function Home() {
   }, [])
 
   return (
-    <section className="page">
-      <h1>Lynx Devices</h1>
-      <p className="lede">
-        Platform administration under <code>{PUBLIC_BASE}</code> — inventory, USB flash, OTA,
-        users, and provisioning tools. Homeowner live control is in the Lynx Devices
-        iPhone app.
-      </p>
+    <section className="page page-branded-home">
+      <div className="home-hero">
+        <img
+          className="home-hero-atmosphere"
+          src={BRAND_ASSETS.atmosphereSplash}
+          alt=""
+          decoding="async"
+        />
+        <div className="home-hero-copy">
+          <BrandLogo className="brand-logo brand-logo-hero" />
+          <h1>Lynx Devices Admin</h1>
+          <p className="lede">
+            Platform administration under <code>{PUBLIC_BASE}</code> — inventory, USB flash, OTA,
+            users, and provisioning for PoolMan, Green Thumb, LED DRIVER, and the wider Lynx
+            Devices family. Homeowner live control is in the Lynx Devices iPhone app.
+          </p>
+        </div>
+      </div>
+
+      <ProductFamilyStrip showScenes />
+
       <div className="stub-panel">
         {staff ? (
           <>

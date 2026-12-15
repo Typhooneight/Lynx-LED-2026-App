@@ -14,6 +14,8 @@ import {
   type FirmwareRelease,
   type FirmwareRepository,
 } from '../api/devices'
+import { deviceFamilyVisual } from '../brand/assets'
+import DeviceTypeBadge from '../components/DeviceTypeBadge'
 import SoftApProvision from '../components/SoftApProvision'
 import {
   ESP32S3_FLASH_DEFAULTS,
@@ -37,6 +39,41 @@ import {
 const PORT_REQUEST_NEW = '__request_new__'
 
 type SourceMode = 'release' | 'local'
+
+function FlashRepoLabel({
+  deviceType,
+  label,
+  builtin,
+}: {
+  deviceType: string
+  label?: string | null
+  builtin?: boolean
+}) {
+  const visual = deviceFamilyVisual(deviceType)
+  const markNote =
+    visual.key === 'poolman'
+      ? ' · Control mark'
+      : visual.key === 'green_thumb'
+        ? ' · Automation mark'
+        : visual.key === 'led'
+          ? ' · LED DRIVER mark'
+          : ''
+  return (
+    <>
+      <span className="flash-repo-item-head">
+        <DeviceTypeBadge
+          deviceType={deviceType}
+          label={label || visual.productName}
+        />
+      </span>
+      <span className="flash-repo-type">
+        <code>{deviceType}</code>
+        {builtin ? ' · built-in' : ''}
+        {markNote}
+      </span>
+    </>
+  )
+}
 
 function phaseLabel(phase: FlashPhase): string {
   switch (phase) {
@@ -651,10 +688,7 @@ export default function AdminFlash() {
                   disabled={busy || repoBusy}
                   onClick={() => onDeviceTypeChange(r.device_type)}
                 >
-                  <span className="flash-repo-type">
-                    <code>{r.device_type}</code> · {r.label}
-                    {r.builtin ? ' · built-in' : ''}
-                  </span>
+                  <FlashRepoLabel deviceType={r.device_type} label={r.label} builtin={r.builtin} />
                   <a
                     href={r.html_url}
                     target="_blank"
@@ -689,7 +723,7 @@ export default function AdminFlash() {
               type="text"
               value={newDeviceType}
               onChange={(e) => setNewDeviceType(e.target.value.toLowerCase())}
-              placeholder="lynx_led"
+              placeholder="lynx_poolman or lynx_green_thumb"
               disabled={repoBusy || busy}
               required
             />
@@ -700,7 +734,7 @@ export default function AdminFlash() {
               type="text"
               value={newLabel}
               onChange={(e) => setNewLabel(e.target.value)}
-              placeholder="Lynx LED"
+              placeholder="Lynx PoolMan / Lynx Green Thumb"
               disabled={repoBusy || busy}
             />
           </label>

@@ -1,14 +1,23 @@
 :root {
-  --bg: #0e1a14;
-  --bg-elevated: #15241c;
-  --ink: #e8f0ea;
-  --muted: #8fa396;
-  --accent: #3d9b6a;
-  --accent-soft: rgba(61, 155, 106, 0.18);
-  --line: rgba(232, 240, 234, 0.12);
+  /* Lynx Devices brand — lynx-brand-colors + refs-v2 DNA */
+  --lynx-red: #e81820;
+  --lynx-x-grey: #3a3a3c;
+  --lynx-subtitle: #c0c0c0;
+  --lynx-black: #000000;
+  --lynx-elevated: #111111;
+  --lynx-white: #ffffff;
+
+  --bg: var(--lynx-black);
+  --bg-elevated: var(--lynx-elevated);
+  --ink: var(--lynx-white);
+  --muted: var(--lynx-subtitle);
+  --accent: var(--lynx-red);
+  --accent-soft: rgba(232, 24, 32, 0.18);
+  --line: rgba(192, 192, 192, 0.16);
   --danger: #c45c5c;
-  --font-display: "Segoe UI", "Helvetica Neue", sans-serif;
-  --font-body: "Segoe UI", "Helvetica Neue", sans-serif;
+  --surface: var(--lynx-elevated);
+  --font-display: "Helvetica Neue", Helvetica, "Arial Narrow", sans-serif;
+  --font-body: "Helvetica Neue", Helvetica, sans-serif;
   color-scheme: dark;
 }
 
@@ -26,8 +35,8 @@ body {
   margin: 0;
   font-family: var(--font-body);
   background:
-    radial-gradient(ellipse 80% 50% at 10% -10%, rgba(61, 155, 106, 0.22), transparent 55%),
-    radial-gradient(ellipse 60% 40% at 100% 0%, rgba(40, 90, 70, 0.25), transparent 50%),
+    radial-gradient(ellipse 70% 45% at 8% -8%, rgba(232, 24, 32, 0.16), transparent 55%),
+    radial-gradient(ellipse 55% 40% at 100% 0%, rgba(58, 58, 60, 0.45), transparent 52%),
     var(--bg);
   color: var(--ink);
   line-height: 1.45;

@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { fetchOAuthStatus, isStaff, type OAuthProviders } from '../auth/api'
+import BrandLogo from '../components/BrandLogo'
+import ProductFamilyStrip from '../components/ProductFamilyStrip'
 import { HOMEOWNER_WEB_CONTROL } from '../config/features'
 import { API_ROOT } from '../config/paths'
 
@@ -73,13 +75,18 @@ export default function Login() {
   const returnTo = encodeURIComponent(from.startsWith('/') ? from : '/')
 
   return (
-    <section className="page auth-page">
+    <section className="page auth-page auth-page-branded">
+      <div className="auth-brand-hero">
+        <BrandLogo className="brand-logo brand-logo-auth" />
+      </div>
       <h1>Sign in</h1>
       <p className="lede">
-        Staff sign-in for the Lynx Devices admin portal. Use your email, or the bootstrap
-        admin username <code>admin</code>
+        Staff sign-in for the Lynx Devices admin portal. Manage PoolMan, Green Thumb, LED
+        DRIVER, and shared platform tools. Use your email, or the bootstrap admin username{' '}
+        <code>admin</code>
         {googleOn || appleOn ? ', or continue with Google or Apple.' : '.'}
       </p>
+      <ProductFamilyStrip className="product-family-strip product-family-strip-compact" />
 
       {(googleOn || appleOn) && (
         <div className="oauth-buttons" aria-label="Social sign-in">

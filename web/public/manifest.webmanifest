@@ -1,13 +1,13 @@
 {
   "name": "Lynx Devices Admin",
   "short_name": "Lynx Admin",
-  "description": "Platform administration for Lynx Devices",
+  "description": "Platform administration for Lynx Devices — PoolMan, Green Thumb, LED DRIVER",
   "start_url": "/lynxdevices/",
   "scope": "/lynxdevices/",
   "display": "standalone",
   "orientation": "any",
-  "theme_color": "#0e1a14",
-  "background_color": "#0e1a14",
+  "theme_color": "#000000",
+  "background_color": "#000000",
   "lang": "en",
   "icons": [
     {

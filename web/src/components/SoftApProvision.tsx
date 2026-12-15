@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { listMyDevices } from '../api/devices'
+import { BRAND_ASSETS } from '../brand/assets'
 import {
   DEFAULT_API_BASE,
   postSoftApProvision,
@@ -199,6 +200,12 @@ export default function SoftApProvision({
   return (
     <div className="control-panel softap-panel">
       <h2 className="subhead">{heading}</h2>
+      <img
+        className="softap-brand-art"
+        src={BRAND_ASSETS.supportSoftAp}
+        alt=""
+        decoding="async"
+      />
       <p className="lede">
         <code>{serial}</code> is bound to your account. Next, join the device SoftAP and send home
         Wi‑Fi plus the one-time device token (kept in memory only — never shown again).
