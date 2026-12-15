@@ -28,6 +28,7 @@ import {
   type FlashPart,
   type FlashPhase,
 } from '../flash/espFlash'
+import { writeFactoryIdentity } from '../flash/factorySerial'
 import {
   checkWebSerialSupport,
   listGrantedSerialPorts,
@@ -609,10 +610,51 @@ export default function AdminFlash() {
       setRegDeviceId(res.device_id)
       setRegDeviceSerial(res.serial ?? regSerial)
       setRegSerial(res.serial ?? regSerial)
-      setClaimUrl(res.claim?.qr_payload ?? null)
-      setRegMsg(
-        `Registered ${res.serial} as ${res.display_name ?? res.serial} (${res.device_type ?? deviceType}, ${res.status}). Share the claim QR with the owner.`,
-      )
+      const qrPayload = res.claim?.qr_payload ?? null
+      setClaimUrl(qrPayload)
+      let msg = `Registered ${res.serial} as ${res.display_name ?? res.serial} (${res.device_type ?? deviceType}, ${res.status}).`
+
+      // PoolMan (and any board with factory_console): push serial + claim QR into
+      // durable NVS over the same USB port used for flash.
+      const needsFactoryNvs =
+        deviceType === 'lynx_poolman' || usesEsp32Multipart(flashDefaults, deviceType)
+      if (needsFactoryNvs && (qrPayload || res.serial || res.device_id)) {
+        let port = serialPorts.find((p) => p.key === selectedPortKey)?.port
+        if (!port) {
+          try {
+            port = await requestSerialPort()
+            await refreshSerialPorts()
+          } catch {
+            port = undefined
+          }
+        }
+        if (!port) {
+          msg +=
+            ' Select the USB port and re-register, or paste FACTORY_SET on the serial monitor to store the claim QR in NVS.'
+        } else {
+          setRegMsg(`${msg} Writing factory identity to device NVS…`)
+          const write = await writeFactoryIdentity(port, {
+            serial: res.serial ?? undefined,
+            deviceId: res.device_id,
+            qrPayload: qrPayload ?? undefined,
+            displayName: res.display_name ?? undefined,
+          })
+          if (write.ok) {
+            msg += ' Claim QR written to device factory NVS (FACTORY_OK).'
+            if (write.responseLine) {
+              setLog((prev) => [...prev.slice(-40), write.responseLine!])
+            }
+          } else {
+            msg += ` Factory NVS write failed: ${write.error ?? 'unknown'}. Paste FACTORY_SET manually if needed.`
+            if (write.responseLine) {
+              setLog((prev) => [...prev.slice(-40), write.responseLine!])
+            }
+          }
+        }
+      } else {
+        msg += ' Share the claim QR with the owner.'
+      }
+      setRegMsg(msg)
     } finally {
       setRegBusy(false)
     }
@@ -1007,6 +1049,7 @@ export default function AdminFlash() {
       {(phase === 'done' || claimUrl || regDeviceId) && (
         <div className="flash-next">
           <h2 className="subhead">Next: register &amp; claim</h2>
+          {/* PoolMan: register also pushes claim QR into factory NVS over USB. */}
           <p className="muted-note">
             USB flash does not invent a new provisioning protocol. Use the existing admin register
             + claim QR (or issue a lab device token).{' '}

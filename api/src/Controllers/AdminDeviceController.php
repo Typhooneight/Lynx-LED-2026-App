@@ -10,6 +10,7 @@ use Lynx\ColourGroups;
 use Lynx\Config;
 use Lynx\Database;
 use Lynx\DeviceAccess;
+use Lynx\DevicePresence;
 use Lynx\DeviceTypes;
 use Lynx\Provisioning;
 use Lynx\Request;
@@ -79,13 +80,19 @@ final class AdminDeviceController
         foreach ($rows as $row) {
             $conn = (string) ($row['connection_status'] ?? 'not_connected');
             $dtype = (string) ($row['device_type'] ?? DeviceTypes::DEFAULT);
+            $status = DevicePresence::reconcile(
+                $pdo,
+                (string) $row['id'],
+                (string) $row['status'],
+                $row['last_seen_at'] ?? null
+            );
             $devices[] = [
                 'id' => strtolower((string) $row['id']),
                 'serial' => $row['serial'],
                 'device_type' => $dtype,
                 'device_type_label' => DeviceTypes::productLabel($dtype),
                 'display_name' => $row['display_name'],
-                'status' => $row['status'],
+                'status' => $status,
                 'connection_status' => $conn,
                 'connection_status_label' => Provisioning::connectionStatusLabel($conn),
                 'connection_status_updated_at' => $row['connection_status_updated_at'] !== null
@@ -510,7 +517,8 @@ final class AdminDeviceController
             Response::error('invalid_body', 'payload must be an object', 400);
         }
 
-        $ttlMs = isset($body['ttl_ms']) ? (int) $body['ttl_ms'] : 60_000;
+        // Default 5 min so brief SoftAP/Wi‑Fi flaps don't drop set_pump before poll.
+        $ttlMs = isset($body['ttl_ms']) ? (int) $body['ttl_ms'] : 300_000;
         if ($ttlMs < 0) {
             $ttlMs = 0;
         }
