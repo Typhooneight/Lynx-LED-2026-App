@@ -9,6 +9,16 @@ import {
 } from '../api/devices'
 import { BRAND_ASSETS, productDisplayName } from '../brand/assets'
 import DeviceTypeBadge from '../components/DeviceTypeBadge'
+import {
+  encodeFactorySetLine,
+  pickFactorySerialPort,
+  writeFactoryIdentity,
+} from '../flash/factorySerial'
+import {
+  checkWebSerialSupport,
+  listGrantedSerialPorts,
+  requestSerialPort,
+} from '../flash/webSerialSupport'
 
 function fmtTs(ms: number | null | undefined): string {
   if (!ms) return '—'
@@ -64,6 +74,15 @@ export default function AdminInventory() {
   const [loading, setLoading] = useState(true)
   const [qrBusyId, setQrBusyId] = useState<string | null>(null)
   const [unregisterBusyId, setUnregisterBusyId] = useState<string | null>(null)
+  const [factorySetLine, setFactorySetLine] = useState<string | null>(null)
+  const [pendingFactoryWrite, setPendingFactoryWrite] = useState<{
+    serial: string
+    deviceId: string
+    qrPayload: string
+    displayName?: string
+  } | null>(null)
+  const [nvsBusy, setNvsBusy] = useState(false)
+  const webSerial = checkWebSerialSupport()
 
   useEffect(() => {
     let cancelled = false
@@ -105,8 +124,17 @@ export default function AdminInventory() {
   }, [catalog, devices])
 
   async function onDownloadClaimQr(device: InventoryDevice) {
+    const ok = window.confirm(
+      `Download a fresh claim QR for ${device.serial}?\n\n` +
+        'This rotates the claim secret and immediately invalidates any claim QR already stored on the device TFT / factory NVS. ' +
+        'After download, write the new payload to the device (Write factory NVS) or the on-screen QR will not scan.',
+    )
+    if (!ok) return
+
     setError(null)
     setStatus(null)
+    setFactorySetLine(null)
+    setPendingFactoryWrite(null)
     setQrBusyId(device.id)
     try {
       const res = await reissueClaim(device.id)
@@ -114,8 +142,9 @@ export default function AdminInventory() {
         setError(res.message ?? res.error ?? 'Could not re-issue claim QR')
         return
       }
+      const qrPayload = res.claim.qr_payload
       const { toDataURL } = await import('qrcode')
-      const dataUrl = await toDataURL(res.claim.qr_payload, {
+      const dataUrl = await toDataURL(qrPayload, {
         errorCorrectionLevel: 'M',
         margin: 2,
         width: 512,
@@ -123,13 +152,70 @@ export default function AdminInventory() {
       })
       const safeSerial = device.serial.replace(/[^A-Z0-9-]+/gi, '_')
       downloadDataUrl(dataUrl, `lynx-claim-${safeSerial}.png`)
+
+      const identity = {
+        serial: device.serial,
+        deviceId: device.id,
+        qrPayload,
+        displayName: device.display_name ?? undefined,
+      }
+      setPendingFactoryWrite(identity)
+      setFactorySetLine(encodeFactorySetLine(identity))
       setStatus(
-        `Downloaded claim QR for ${device.serial}. Previous claim payloads for this device are now invalid.`,
+        `Downloaded claim QR for ${device.serial}. Previous payloads (including the device TFT QR) are invalid — use Write factory NVS below so the panel matches this PNG.`,
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
       setQrBusyId(null)
+    }
+  }
+
+  async function onWriteFactoryNvs() {
+    if (!pendingFactoryWrite) return
+    if (!webSerial.supported) {
+      setError(webSerial.reason ?? 'Web Serial not available — paste FACTORY_SET on a serial monitor instead.')
+      return
+    }
+    setNvsBusy(true)
+    setError(null)
+    try {
+      let ports = await listGrantedSerialPorts()
+      let listed = pickFactorySerialPort(ports)
+      if (!listed) {
+        const port = await requestSerialPort()
+        ports = await listGrantedSerialPorts()
+        listed = ports.find((p) => p.port === port) ?? pickFactorySerialPort(ports)
+      }
+      if (!listed) {
+        setError('No USB serial port selected.')
+        return
+      }
+      setStatus(`Writing factory identity via ${listed.label}…`)
+      const write = await writeFactoryIdentity(
+        listed.port,
+        {
+          serial: pendingFactoryWrite.serial,
+          deviceId: pendingFactoryWrite.deviceId,
+          qrPayload: pendingFactoryWrite.qrPayload,
+          displayName: pendingFactoryWrite.displayName,
+        },
+        { portLabel: listed.label },
+      )
+      if (write.ok) {
+        setStatus(
+          `Factory NVS updated for ${pendingFactoryWrite.serial} (FACTORY_OK). Device TFT claim QR should now match the downloaded PNG.`,
+        )
+      } else {
+        setError(write.error ?? 'Factory NVS write failed')
+        setStatus(
+          'Paste the FACTORY_SET line below on the CP210x/USB port (firmware v0.1.18+), then reopen Claim QR on the device.',
+        )
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setNvsBusy(false)
     }
   }
 
@@ -162,8 +248,10 @@ export default function AdminInventory() {
       <p className="lede">
         Devices with product type, status, serial, connection, and owner. Filter by{' '}
         <code>device_type</code> for Lynx PoolMan, Lynx Green Thumb, Lynx LED DRIVER, or any
-        catalog product. Pre-provisioned rows can download a fresh opaque claim QR (rotates the
-        claim secret). Unregister removes the backend registration.
+        catalog product. Pre-provisioned rows can download a fresh opaque claim QR — that{' '}
+        <strong>rotates</strong> the claim secret and invalidates the QR already in device factory
+        NVS / on the TFT. After download, write the new payload to the device. Unregister removes
+        the backend registration.
       </p>
 
       <div className="inventory-filters">
@@ -187,6 +275,27 @@ export default function AdminInventory() {
       {loading ? <p className="muted-note">Loading…</p> : null}
       {error ? <p className="form-error">{error}</p> : null}
       {status ? <p className="status-line">{status}</p> : null}
+      {pendingFactoryWrite ? (
+        <div className="control-actions" style={{ marginBottom: '1rem' }}>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={nvsBusy || !webSerial.supported}
+            onClick={() => void onWriteFactoryNvs()}
+          >
+            {nvsBusy ? 'Writing NVS…' : 'Write factory NVS'}
+          </button>
+          <span className="muted-note">
+            Syncs the downloaded claim QR onto PoolMan (USB, firmware v0.1.18+).
+          </span>
+        </div>
+      ) : null}
+      {factorySetLine ? (
+        <p className="ota-url">
+          Manual FACTORY_SET:{' '}
+          <code>{factorySetLine}</code>
+        </p>
+      ) : null}
 
       {!loading && !error && devices.length === 0 ? (
         <div className="brand-empty-state">
