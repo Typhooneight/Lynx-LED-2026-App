@@ -40,6 +40,9 @@ return [
             'client_secret' => '',
             // Native iOS OAuth client ID (optional when app uses serverClientID = web client_id)
             // 'ios_client_id' => '….apps.googleusercontent.com',
+            // Extra id_token audiences (e.g. same-project web client used as GIDServerClientID
+            // when it differs from client_id). iOS + serverClientID must be same GCP project.
+            // 'native_client_ids' => ['….apps.googleusercontent.com'],
         ],
         'apple' => [
             'enabled' => true,
