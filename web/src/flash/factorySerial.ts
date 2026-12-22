@@ -47,24 +47,129 @@ export function encodeFactorySetLine(identity: FactoryIdentityWrite): string {
   return `FACTORY_SET ${JSON.stringify(body)}`
 }
 
+export type PickFactoryPortOpts = {
+  /** PoolMan Admin flash uses CP210x (UART0). Prefer it over phantom/native CDC. */
+  preferUartBridge?: boolean
+}
+
 /**
- * Prefer native Espressif USB CDC for older firmware; fall back to the selected
- * / CP210x port (works with v0.1.18+ UART0 factory console).
+ * Pick a factory-console port. v0.1.18+ answers on CP210x UART0; older builds only
+ * on native Espressif CDC. Phantom CDC COM ports are common on Windows — do not
+ * prefer them ahead of the flash bridge when `preferUartBridge` is true.
  */
 export function pickFactorySerialPort(
   ports: ListedSerialPort[],
   preferredKey?: string,
+  opts?: PickFactoryPortOpts,
 ): ListedSerialPort | null {
   if (ports.length === 0) return null
-  const espressif = ports.find((p) => p.usbVendorId === ESPRESSIF_USB_VID)
-  if (espressif) return espressif
   if (preferredKey) {
     const preferred = ports.find((p) => p.key === preferredKey)
     if (preferred) return preferred
   }
+  const preferBridge = opts?.preferUartBridge !== false
   const cp210 = ports.find((p) => p.usbVendorId === CP210X_VID)
-  if (cp210) return cp210
+  const espressif = ports.find((p) => p.usbVendorId === ESPRESSIF_USB_VID)
+  if (preferBridge) {
+    if (cp210) return cp210
+    if (espressif) return espressif
+  } else {
+    if (espressif) return espressif
+    if (cp210) return cp210
+  }
   return ports[0] ?? null
+}
+
+/** Ordered candidates for FACTORY_GET probe (responsive port wins). */
+export function orderFactorySerialPorts(
+  ports: ListedSerialPort[],
+  preferredKey?: string,
+  opts?: PickFactoryPortOpts,
+): ListedSerialPort[] {
+  const picked = pickFactorySerialPort(ports, preferredKey, opts)
+  const rest = ports.filter((p) => p !== picked)
+  return picked ? [picked, ...rest] : [...ports]
+}
+
+export type FactoryProbeResult = {
+  responsive: boolean
+  rawTail?: string
+}
+
+/** Quick FACTORY_GET — true when FACTORY JSON or OK/ERR appears. */
+export async function probeFactoryPort(
+  port: SerialPort,
+  opts?: { baudRate?: number; bootWaitMs?: number; timeoutMs?: number },
+): Promise<FactoryProbeResult> {
+  const baudRate = opts?.baudRate ?? 115200
+  const bootWaitMs = opts?.bootWaitMs ?? 1200
+  const timeoutMs = opts?.timeoutMs ?? 2500
+
+  if (port.readable || port.writable) {
+    try {
+      await port.close()
+    } catch {
+      /* closed */
+    }
+  }
+
+  await port.open({ baudRate, flowControl: 'none' })
+  try {
+    try {
+      await port.setSignals({ dataTerminalReady: false, requestToSend: false })
+    } catch {
+      /* ignore */
+    }
+    await sleep(bootWaitMs)
+    const writer = port.writable?.getWriter()
+    const reader = port.readable?.getReader()
+    if (!writer || !reader) {
+      return { responsive: false }
+    }
+    const decoder = new TextDecoder()
+    try {
+      await writer.write(new TextEncoder().encode('FACTORY_GET\n'))
+      const buffer = await readAvailable(reader, decoder, timeoutMs)
+      const responsive = /FACTORY_OK\b|FACTORY_ERR\b|FACTORY \{/.test(buffer)
+      return { responsive, rawTail: buffer.slice(-200) || undefined }
+    } finally {
+      try {
+        reader.releaseLock()
+      } catch {
+        /* ignore */
+      }
+      try {
+        writer.releaseLock()
+      } catch {
+        /* ignore */
+      }
+    }
+  } finally {
+    try {
+      await port.close()
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/**
+ * Prefer a port that answers FACTORY_GET; fall back to heuristic pick.
+ */
+export async function pickResponsiveFactoryPort(
+  ports: ListedSerialPort[],
+  preferredKey?: string,
+  opts?: PickFactoryPortOpts,
+): Promise<ListedSerialPort | null> {
+  if (ports.length === 0) return null
+  const ordered = orderFactorySerialPorts(ports, preferredKey, opts)
+  for (const listed of ordered) {
+    const probe = await probeFactoryPort(listed.port)
+    if (probe.responsive) {
+      return listed
+    }
+  }
+  return pickFactorySerialPort(ports, preferredKey, opts)
 }
 
 function sleep(ms: number): Promise<void> {
@@ -112,6 +217,8 @@ export async function writeFactoryIdentity(
     bootWaitMs?: number
     timeoutMs?: number
     portLabel?: string
+    /** Skip FACTORY_GET before FACTORY_SET (already probed). */
+    skipProbe?: boolean
   },
 ): Promise<FactoryWriteResult> {
   const baudRate = opts?.baudRate ?? 115200
@@ -154,9 +261,11 @@ export async function writeFactoryIdentity(
     let buffer = ''
 
     try {
-      // Probe — also drains boot chatter.
-      await writer.write(new TextEncoder().encode('FACTORY_GET\n'))
-      buffer += await readAvailable(reader, decoder, Math.min(4000, timeoutMs))
+      if (!opts?.skipProbe) {
+        // Probe — also drains boot chatter.
+        await writer.write(new TextEncoder().encode('FACTORY_GET\n'))
+        buffer += await readAvailable(reader, decoder, Math.min(4000, timeoutMs))
+      }
 
       await writer.write(new TextEncoder().encode(line))
       buffer += await readAvailable(reader, decoder, timeoutMs)

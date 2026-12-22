@@ -25,7 +25,7 @@ final class HealthController
         Response::json([
             'ok' => true,
             'service' => 'lynx-led-api',
-            'version' => '0.26.0-connection-status-ttl',
+            'version' => '0.26.1-factory-port-probe',
             'app_base' => Config::get('app_base'),
             'device_types' => DeviceTypes::catalog(),
             'db' => [

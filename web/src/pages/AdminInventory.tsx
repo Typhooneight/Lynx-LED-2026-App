@@ -12,6 +12,7 @@ import DeviceTypeBadge from '../components/DeviceTypeBadge'
 import {
   encodeFactorySetLine,
   pickFactorySerialPort,
+  pickResponsiveFactoryPort,
   writeFactoryIdentity,
 } from '../flash/factorySerial'
 import {
@@ -180,12 +181,16 @@ export default function AdminInventory() {
     setNvsBusy(true)
     setError(null)
     try {
+      const portPickOpts = { preferUartBridge: true }
       let ports = await listGrantedSerialPorts()
-      let listed = pickFactorySerialPort(ports)
+      let listed = await pickResponsiveFactoryPort(ports, undefined, portPickOpts)
       if (!listed) {
         const port = await requestSerialPort()
         ports = await listGrantedSerialPorts()
-        listed = ports.find((p) => p.port === port) ?? pickFactorySerialPort(ports)
+        listed =
+          (await pickResponsiveFactoryPort(ports, undefined, portPickOpts)) ??
+          ports.find((p) => p.port === port) ??
+          pickFactorySerialPort(ports, undefined, portPickOpts)
       }
       if (!listed) {
         setError('No USB serial port selected.')
