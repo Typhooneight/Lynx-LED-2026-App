@@ -31,6 +31,7 @@ import {
 import {
   encodeFactorySetLine,
   pickFactorySerialPort,
+  pickResponsiveFactoryPort,
   writeFactoryIdentity,
   type FactoryIdentityWrite,
 } from '../flash/factorySerial'
@@ -599,15 +600,19 @@ export default function AdminFlash() {
   async function pushFactoryNvs(identity: FactoryIdentityWrite): Promise<string> {
     const ports = await listGrantedSerialPorts()
     setSerialPorts(ports)
-    let listed = pickFactorySerialPort(ports, selectedPortKey)
+    const portPickOpts = {
+      preferUartBridge: deviceType === 'lynx_poolman' || usesEsp32Multipart(flashDefaults, deviceType),
+    }
+    let listed = await pickResponsiveFactoryPort(ports, selectedPortKey, portPickOpts)
     if (!listed) {
       try {
         const port = await requestSerialPort()
         const refreshed = await listGrantedSerialPorts()
         setSerialPorts(refreshed)
         listed =
+          (await pickResponsiveFactoryPort(refreshed, selectedPortKey, portPickOpts)) ??
           refreshed.find((p) => p.port === port) ??
-          pickFactorySerialPort(refreshed, selectedPortKey)
+          pickFactorySerialPort(refreshed, selectedPortKey, portPickOpts)
       } catch {
         listed = null
       }
