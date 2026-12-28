@@ -1,0 +1,6 @@
+deployed_at=2026-12-22T05:10:00Z
+branch=cursor/qr-false-online-fix-ae5b
+commit=eae0688
+pr=https://github.com/Typhooneight/Lynx-LED-2026-App/pull/42
+api_version=0.26.1-factory-port-probe
+includes=PR41_connection_status_ttl + factory_serial_probe + admin_spa_rebuild

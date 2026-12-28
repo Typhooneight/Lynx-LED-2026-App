@@ -10,6 +10,7 @@ use Lynx\ColourGroups;
 use Lynx\Config;
 use Lynx\Database;
 use Lynx\DeviceAccess;
+use Lynx\DevicePresence;
 use Lynx\DeviceTypes;
 use Lynx\Provisioning;
 use Lynx\Request;
@@ -77,15 +78,22 @@ final class AdminDeviceController
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $devices = [];
         foreach ($rows as $row) {
-            $conn = (string) ($row['connection_status'] ?? 'not_connected');
             $dtype = (string) ($row['device_type'] ?? DeviceTypes::DEFAULT);
+            $pair = DevicePresence::reconcilePair(
+                $pdo,
+                (string) $row['id'],
+                (string) $row['status'],
+                (string) ($row['connection_status'] ?? 'not_connected'),
+                $row['last_seen_at'] ?? null
+            );
+            $conn = $pair['connection_status'];
             $devices[] = [
                 'id' => strtolower((string) $row['id']),
                 'serial' => $row['serial'],
                 'device_type' => $dtype,
                 'device_type_label' => DeviceTypes::productLabel($dtype),
                 'display_name' => $row['display_name'],
-                'status' => $row['status'],
+                'status' => $pair['status'],
                 'connection_status' => $conn,
                 'connection_status_label' => Provisioning::connectionStatusLabel($conn),
                 'connection_status_updated_at' => $row['connection_status_updated_at'] !== null
@@ -173,7 +181,8 @@ final class AdminDeviceController
 
         $now = self::nowMs();
         $deviceId = Uuid::v4();
-        $claimSecret = DeviceAuth::mintToken();
+        // 16-byte secret (~22 chars) keeps TFT claim QR modules large enough to scan.
+        $claimSecret = DeviceAuth::mintSecret(16);
         $claimExpires = $now + self::CLAIM_TTL_MS;
         $qrPayload = Provisioning::claimQrPayload($deviceId, $claimSecret);
         $qrObject = Provisioning::claimQrObject($deviceId, $claimSecret);
@@ -360,7 +369,8 @@ final class AdminDeviceController
         }
 
         $now = self::nowMs();
-        $claimSecret = DeviceAuth::mintToken();
+        // Match register: shorter secret → denser-friendly TFT QR (still 72h single-use).
+        $claimSecret = DeviceAuth::mintSecret(16);
         $claimExpires = $now + self::CLAIM_TTL_MS;
         $qrPayload = Provisioning::claimQrPayload($deviceId, $claimSecret);
         $qrObject = Provisioning::claimQrObject($deviceId, $claimSecret);
@@ -510,7 +520,8 @@ final class AdminDeviceController
             Response::error('invalid_body', 'payload must be an object', 400);
         }
 
-        $ttlMs = isset($body['ttl_ms']) ? (int) $body['ttl_ms'] : 60_000;
+        // Default 5 min so brief SoftAP/Wi‑Fi flaps don't drop set_pump before poll.
+        $ttlMs = isset($body['ttl_ms']) ? (int) $body['ttl_ms'] : 300_000;
         if ($ttlMs < 0) {
             $ttlMs = 0;
         }

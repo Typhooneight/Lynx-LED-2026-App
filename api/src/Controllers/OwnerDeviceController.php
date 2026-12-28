@@ -9,6 +9,7 @@ use Lynx\Auth\DeviceAuth;
 use Lynx\ColourGroups;
 use Lynx\Database;
 use Lynx\DeviceAccess;
+use Lynx\DevicePresence;
 use Lynx\DeviceTypes;
 use Lynx\Provisioning;
 use Lynx\Request;
@@ -90,7 +91,11 @@ final class OwnerDeviceController
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
 
-        $devices = array_map([self::class, 'formatDeviceListRow'], $rows);
+        $pdoForPresence = $pdo;
+        $devices = array_map(
+            static fn (array $row): array => self::formatDeviceListRow($row, $pdoForPresence),
+            $rows
+        );
         Response::json(['devices' => $devices]);
     }
 
@@ -113,13 +118,20 @@ final class OwnerDeviceController
         $stmt->execute([':id' => $deviceId]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        $conn = (string) ($ctx['device']['connection_status'] ?? 'not_connected');
         if ($row === false) {
+            $pair = DevicePresence::reconcilePair(
+                $pdo,
+                $deviceId,
+                (string) $ctx['device']['status'],
+                (string) ($ctx['device']['connection_status'] ?? 'not_connected'),
+                $ctx['device']['last_seen_at'] ?? null
+            );
+            $conn = $pair['connection_status'];
             $payload = [
                 'device_id' => $deviceId,
                 'serial' => $ctx['device']['serial'],
                 'device_type' => $deviceType,
-                'status' => $ctx['device']['status'],
+                'status' => $pair['status'],
                 'connection_status' => $conn,
                 'connection_status_label' => Provisioning::connectionStatusLabel($conn),
                 'access' => $ctx['access'],
@@ -141,12 +153,20 @@ final class OwnerDeviceController
             Response::json($payload);
         }
 
+        $pair = DevicePresence::reconcilePair(
+            $pdo,
+            $deviceId,
+            (string) $ctx['device']['status'],
+            (string) ($ctx['device']['connection_status'] ?? 'not_connected'),
+            $ctx['device']['last_seen_at'] ?? null
+        );
+        $conn = $pair['connection_status'];
         $payload = [
             'device_id' => $deviceId,
             'serial' => $ctx['device']['serial'],
             'device_type' => $deviceType,
             'display_name' => $ctx['device']['display_name'] ?? null,
-            'status' => $ctx['device']['status'],
+            'status' => $pair['status'],
             'connection_status' => $conn,
             'connection_status_label' => Provisioning::connectionStatusLabel($conn),
             'connection_status_updated_at' => isset($ctx['device']['connection_status_updated_at'])
@@ -751,9 +771,27 @@ final class OwnerDeviceController
     }
 
     /** @param array<string, mixed> $row */
-    private static function formatDeviceListRow(array $row): array
+    private static function formatDeviceListRow(array $row, ?PDO $pdo = null): array
     {
-        $conn = (string) ($row['connection_status'] ?? 'not_connected');
+        $statusRaw = (string) $row['status'];
+        $connRaw = (string) ($row['connection_status'] ?? 'not_connected');
+        if ($pdo !== null) {
+            $pair = DevicePresence::reconcilePair(
+                $pdo,
+                (string) $row['id'],
+                $statusRaw,
+                $connRaw,
+                $row['last_seen_at'] ?? null
+            );
+        } else {
+            $pair = DevicePresence::effectivePair(
+                $statusRaw,
+                $connRaw,
+                $row['last_seen_at'] ?? null
+            );
+        }
+        $conn = $pair['connection_status'];
+
         return [
             'id' => strtolower((string) $row['id']),
             'serial' => $row['serial'],
@@ -762,7 +800,7 @@ final class OwnerDeviceController
             'location_id' => isset($row['location_id']) && $row['location_id'] !== null
                 ? strtolower((string) $row['location_id'])
                 : null,
-            'status' => $row['status'],
+            'status' => $pair['status'],
             'connection_status' => $conn,
             'connection_status_label' => Provisioning::connectionStatusLabel($conn),
             'connection_status_updated_at' => isset($row['connection_status_updated_at'])

@@ -29,6 +29,13 @@ import {
   type FlashPhase,
 } from '../flash/espFlash'
 import {
+  encodeFactorySetLine,
+  pickFactorySerialPort,
+  pickResponsiveFactoryPort,
+  writeFactoryIdentity,
+  type FactoryIdentityWrite,
+} from '../flash/factorySerial'
+import {
   checkWebSerialSupport,
   listGrantedSerialPorts,
   requestSerialPort,
@@ -176,6 +183,8 @@ export default function AdminFlash() {
   const [regDeviceSerial, setRegDeviceSerial] = useState<string | null>(null)
   const [issuedToken, setIssuedToken] = useState<string | null>(null)
   const [regMsg, setRegMsg] = useState<string | null>(null)
+  const [factorySetLine, setFactorySetLine] = useState<string | null>(null)
+  const [factoryIdentity, setFactoryIdentity] = useState<FactoryIdentityWrite | null>(null)
 
   const [repoBusy, setRepoBusy] = useState(false)
   const [repoMsg, setRepoMsg] = useState<string | null>(null)
@@ -588,6 +597,44 @@ export default function AdminFlash() {
     }
   }
 
+  async function pushFactoryNvs(identity: FactoryIdentityWrite): Promise<string> {
+    const ports = await listGrantedSerialPorts()
+    setSerialPorts(ports)
+    const portPickOpts = {
+      preferUartBridge: deviceType === 'lynx_poolman' || usesEsp32Multipart(flashDefaults, deviceType),
+    }
+    let listed = await pickResponsiveFactoryPort(ports, selectedPortKey, portPickOpts)
+    if (!listed) {
+      try {
+        const port = await requestSerialPort()
+        const refreshed = await listGrantedSerialPorts()
+        setSerialPorts(refreshed)
+        listed =
+          (await pickResponsiveFactoryPort(refreshed, selectedPortKey, portPickOpts)) ??
+          refreshed.find((p) => p.port === port) ??
+          pickFactorySerialPort(refreshed, selectedPortKey, portPickOpts)
+      } catch {
+        listed = null
+      }
+    }
+    if (!listed) {
+      return 'Select a USB serial port (prefer Espressif USB CDC if shown), then retry Write factory NVS.'
+    }
+    setRegMsg(`Writing factory identity via ${listed.label}…`)
+    const write = await writeFactoryIdentity(listed.port, identity, {
+      portLabel: listed.label,
+    })
+    if (write.responseLine) {
+      setLog((prev) => [...prev.slice(-40), write.responseLine!])
+    } else if (write.rawTail) {
+      setLog((prev) => [...prev.slice(-40), write.rawTail!])
+    }
+    if (write.ok) {
+      return `Claim QR written to device factory NVS (FACTORY_OK via ${listed.label}).`
+    }
+    return `Factory NVS write failed on ${listed.label}: ${write.error ?? 'unknown'}`
+  }
+
   async function onRegister(e: FormEvent) {
     e.preventDefault()
     setRegBusy(true)
@@ -595,6 +642,8 @@ export default function AdminFlash() {
     setClaimUrl(null)
     setIssuedToken(null)
     setRegDeviceSerial(null)
+    setFactorySetLine(null)
+    setFactoryIdentity(null)
     try {
       const res = await registerDevice({
         serial: regSerial.trim() || undefined,
@@ -609,10 +658,43 @@ export default function AdminFlash() {
       setRegDeviceId(res.device_id)
       setRegDeviceSerial(res.serial ?? regSerial)
       setRegSerial(res.serial ?? regSerial)
-      setClaimUrl(res.claim?.qr_payload ?? null)
-      setRegMsg(
-        `Registered ${res.serial} as ${res.display_name ?? res.serial} (${res.device_type ?? deviceType}, ${res.status}). Share the claim QR with the owner.`,
-      )
+      const qrPayload = res.claim?.qr_payload ?? null
+      setClaimUrl(qrPayload)
+      let msg = `Registered ${res.serial} as ${res.display_name ?? res.serial} (${res.device_type ?? deviceType}, ${res.status}).`
+
+      const needsFactoryNvs =
+        deviceType === 'lynx_poolman' || usesEsp32Multipart(flashDefaults, deviceType)
+      if (needsFactoryNvs && (qrPayload || res.serial || res.device_id)) {
+        const identity: FactoryIdentityWrite = {
+          serial: res.serial ?? undefined,
+          deviceId: res.device_id,
+          qrPayload: qrPayload ?? undefined,
+          displayName: res.display_name ?? undefined,
+        }
+        setFactoryIdentity(identity)
+        const line = encodeFactorySetLine(identity)
+        setFactorySetLine(line)
+        setRegMsg(`${msg} Writing factory identity to device NVS…`)
+        msg += ` ${await pushFactoryNvs(identity)}`
+        if (!msg.includes('FACTORY_OK')) {
+          msg +=
+            ' If silent: flash firmware v0.1.18+ (UART0/CP210x factory console), or use native Espressif USB, then click Write factory NVS. Paste line below works on a port that answers FACTORY_GET.'
+        }
+      } else {
+        msg += ' Share the claim QR with the owner.'
+      }
+      setRegMsg(msg)
+    } finally {
+      setRegBusy(false)
+    }
+  }
+
+  async function onRetryFactoryNvs() {
+    if (!factoryIdentity) return
+    setRegBusy(true)
+    try {
+      const result = await pushFactoryNvs(factoryIdentity)
+      setRegMsg(result)
     } finally {
       setRegBusy(false)
     }
@@ -1008,11 +1090,10 @@ export default function AdminFlash() {
         <div className="flash-next">
           <h2 className="subhead">Next: register &amp; claim</h2>
           <p className="muted-note">
-            USB flash does not invent a new provisioning protocol. Use the existing admin register
-            + claim QR (or issue a lab device token).{' '}
+            Register on Ace Host, then write serial + claim QR into durable factory NVS over USB.
             {deviceType === 'lynx_poolman'
-              ? 'PoolMan uses Bluetooth LE handoff after claim.'
-              : 'SoftAP handoff still applies after claim for legacy LED boards.'}
+              ? ' PoolMan: flash uses CP210x; factory console needs firmware v0.1.18+ on that UART (or native Espressif USB on older builds). SoftAP button is deferred ~2 min after boot so UART RX stays free. BLE handoff after claim.'
+              : ' SoftAP handoff still applies after claim for legacy LED boards.'}
           </p>
           <form className="auth-form" onSubmit={(e) => void onRegister(e)}>
             <label>
@@ -1042,12 +1123,28 @@ export default function AdminFlash() {
                   Issue device token
                 </button>
               ) : null}
+              {factoryIdentity ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={regBusy}
+                  onClick={() => void onRetryFactoryNvs()}
+                >
+                  Write factory NVS
+                </button>
+              ) : null}
               <Link className="btn-secondary" to="/admin/inventory">
                 Open inventory
               </Link>
             </div>
           </form>
           {regMsg ? <p className="status-line">{regMsg}</p> : null}
+          {factorySetLine ? (
+            <p className="ota-url">
+              Manual FACTORY_SET (newline-terminated; port must answer FACTORY_GET):{' '}
+              <code>{factorySetLine}</code>
+            </p>
+          ) : null}
           {claimUrl ? (
             <p className="ota-url">
               Claim QR payload (app scan, not a web URL): <code>{claimUrl}</code>
